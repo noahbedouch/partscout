@@ -154,6 +154,15 @@ TOOLS: list[dict[str, Any]] = [
                                 "type": "string",
                                 "description": "Exact name of the source's power output.",
                             },
+                            "source_unit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": (
+                                    "Which unit of the source feeds this, when the BOM has "
+                                    "more than one (1 = first). Each unit is checked against "
+                                    "its own current limit."
+                                ),
+                            },
                             "load": {"type": "string", "description": "Part id being powered."},
                             "load_input": {
                                 "type": "string",

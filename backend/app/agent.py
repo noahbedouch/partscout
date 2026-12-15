@@ -34,7 +34,9 @@ or board power pin whose voltage fits the input and whose current covers the PEA
 everything it feeds (servos and motors stall at several times their running current). \
 Signals: every interface a part requires comes from a part that provides it, without \
 exceeding its count; 5V-only and 3.3V-only parts can't share signals without a level \
-shifter; servos and motors run through driver boards, not straight from logic pins.
+shifter; servos and motors run through driver boards, not straight from logic pins. \
+With more than one unit of a supply (e.g. 2 regulators), set source_unit on each of its \
+power connections; each unit has its own current limit and one load unit can't draw from two.
 4. Respect the budget if one is given. Prefer cheaper parts when they meet the need.
 5. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
 and notes. Use the exact power input/output names from the catalog. Notes cover anything \
@@ -97,6 +99,9 @@ def run_design(
         verification_rounds=0,
     )
 
+    # Rejection messages the model saw after its last failed submit (for stall detection).
+    previous_rejections: set[str] = set()
+
     for _ in range(settings.agent_max_iterations):
         response = client.messages.create(
             model=model,
@@ -129,6 +134,7 @@ def run_design(
 
         results: list[dict[str, Any]] = []
         accepted = None
+        turn_rejections: set[str] = set()
         for block in tool_uses:
             stats.tool_calls += 1
             outcome = execute_tool(
@@ -141,6 +147,7 @@ def run_design(
                     accepted = outcome.design
                 else:
                     stats.rejected_submissions += 1
+                    turn_rejections.add(outcome.content)
             results.append(
                 {
                     "type": "tool_result",
@@ -150,9 +157,21 @@ def run_design(
                 }
             )
 
+        # An accepted design wins, even if the same response also had a rejected one.
         if accepted is not None:
             log.info("design accepted: %s", stats.model_dump())
             return DesignResult(design=accepted, stats=stats)
+        # Compare across model turns, after every block ran: if all of this turn's
+        # rejections are ones the model was already shown, it isn't making progress
+        # and more calls would only spend credits.
+        if turn_rejections:
+            if turn_rejections <= previous_rejections:
+                log.warning("repeated identical rejection: %s", stats.model_dump())
+                raise AgentError(
+                    "the design kept failing with the same problems; "
+                    "try rewording the project or relaxing a constraint"
+                )
+            previous_rejections = turn_rejections
         # All results go back in one message, which keeps parallel tool calls working.
         messages.append({"role": "user", "content": results})
 

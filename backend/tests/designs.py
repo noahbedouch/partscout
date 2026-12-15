@@ -8,7 +8,12 @@ def line(part_id: str, quantity: int = 1, subsystem: str = "main") -> dict[str, 
 
 
 def power(
-    source: str, output: str, load: str, inp: str, quantity: int | None = None
+    source: str,
+    output: str,
+    load: str,
+    inp: str,
+    quantity: int | None = None,
+    unit: int | None = None,
 ) -> dict[str, Any]:
     conn: dict[str, Any] = {
         "source": source,
@@ -18,6 +23,8 @@ def power(
     }
     if quantity is not None:
         conn["quantity"] = quantity
+    if unit is not None:
+        conn["source_unit"] = unit
     return conn
 
 
@@ -64,9 +71,22 @@ def robot_car() -> dict[str, Any]:
     )
 
 
-def quadruped(regulators: int = 1) -> dict[str, Any]:
+def quadruped(regulators: int = 1, assign_units: bool = True) -> dict[str, Any]:
     """The design from the first live run. With one 5.5A regulator, 12 stalled servos
-    (8.4A) overload it; with two, it passes."""
+    (8.4A) overload it. With two, each regulator takes 6 servos (4.2A) and passes, as
+    long as the connections say which regulator unit feeds what."""
+    if regulators == 1:
+        rails = [
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+"),
+            power("pololu-d36v50f5", "VOUT", "raspberry-pi-pico", "VSYS pin"),
+        ]
+    else:
+        u1, u2 = (1, 2) if assign_units else (None, None)
+        rails = [
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 6, unit=u1),
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 6, unit=u2),
+            power("pololu-d36v50f5", "VOUT", "raspberry-pi-pico", "VSYS pin", unit=u2),
+        ]
     return submission(
         [
             line("raspberry-pi-pico"),
@@ -78,8 +98,7 @@ def quadruped(regulators: int = 1) -> dict[str, Any]:
         ],
         [
             power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
-            power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+"),
-            power("pololu-d36v50f5", "VOUT", "raspberry-pi-pico", "VSYS pin"),
+            *rails,
             power("raspberry-pi-pico", "3V3(OUT) pin", "adafruit-pca9685", "VCC (logic)"),
             power("raspberry-pi-pico", "3V3(OUT) pin", "adafruit-vl53l0x", "VIN"),
         ],

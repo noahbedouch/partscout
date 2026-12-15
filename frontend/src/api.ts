@@ -43,6 +43,7 @@ export interface PowerConnection {
   load: string
   load_input: string
   quantity: number | null
+  source_unit: number | null
 }
 
 export interface SignalConnection {

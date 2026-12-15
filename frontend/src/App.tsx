@@ -150,8 +150,11 @@ export default function App() {
                 <h3>Wiring</h3>
                 <ul className="wiring">
                   {design.power_connections.map((c) => (
-                    <li key={`p-${c.source}-${c.source_output}-${c.load}-${c.load_input}`}>
-                      <span className="tag">power</span> {name(c.source)} ({c.source_output}) →{' '}
+                    <li
+                      key={`p-${c.source}-${c.source_unit ?? 1}-${c.source_output}-${c.load}-${c.load_input}`}
+                    >
+                      <span className="tag">power</span> {name(c.source)}
+                      {c.source_unit ? ` #${c.source_unit}` : ''} ({c.source_output}) →{' '}
                       {c.quantity ? `${c.quantity}× ` : ''}
                       {name(c.load)} ({c.load_input})
                     </li>

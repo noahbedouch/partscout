@@ -2,8 +2,11 @@
 
 The agent declares a power tree (which output feeds which input). We walk it from
 the loads up: each source must cover the worst-case (peak) current of everything
-downstream. A step-down regulator's input current is its output power divided by
-the input voltage and efficiency, so a 5V 4A load on a 7.4V battery draws ~3A.
+downstream. Supplies are checked one unit at a time: when the BOM has two of a
+regulator, each connection names the unit (source_unit) it comes from, because a
+load can't share its current across two separate supplies. A step-down regulator's
+input current is its output power divided by the input voltage and efficiency, so a
+5V 4A load on a 7.4V battery draws ~3A.
 """
 
 from dataclasses import dataclass
@@ -32,10 +35,11 @@ class Edge:
     output: PowerOutput
     load: Part
     input: PowerInput
+    source_unit: int  # which unit of the source (1-based) feeds this connection
 
     @property
-    def key(self) -> tuple[str, str]:
-        return (self.source.id, self.output.name)
+    def key(self) -> tuple[str, str, int]:
+        return (self.source.id, self.output.name, self.source_unit)
 
 
 @dataclass
@@ -52,8 +56,10 @@ class PowerChecker:
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
         self.edges: list[Edge] = []
-        self.set_voltage: dict[tuple[str, str], float] = {}  # output -> volts it runs at
-        self._output_load: dict[tuple[str, str], Draw] = {}
+        # (source id, output name, unit) -> volts that output runs at
+        self.set_voltage: dict[tuple[str, str, int], float] = {}
+        self._output_load: dict[tuple[str, str, int], Draw] = {}
+        self._unit_hint_sent: set[str] = set()
 
     # ---- wiring ---------------------------------------------------------------
 
@@ -90,7 +96,41 @@ class PowerChecker:
                     f"connection from {source.id}",
                 )
                 continue
-            self.edges.append(Edge(c, source, output, load, inp))
+            if c.quantity is not None and c.quantity > ctx.qty[load.id]:
+                ctx.error(
+                    "power_wiring",
+                    f"power connection feeds {c.quantity} {load.id} but the BOM has only "
+                    f"{ctx.qty[load.id]}",
+                )
+                continue
+            unit = self._source_unit(c, source)
+            if unit is not None:
+                self.edges.append(Edge(c, source, output, load, inp, unit))
+
+    def _source_unit(self, c: PowerConnection, source: Part) -> int | None:
+        count = self.ctx.qty[source.id]
+        if c.source_unit is None:
+            if count == 1:
+                return 1
+            if source.id not in self._unit_hint_sent:
+                self._unit_hint_sent.add(source.id)
+                self.ctx.error(
+                    "power_wiring",
+                    f"the BOM has {count} {source.id}; set source_unit (1-{count}) on each of "
+                    "its power connections so every unit's load can be checked. One load unit "
+                    "can't draw from two separate supplies.",
+                )
+            return None
+        if c.source_unit > count:
+            self.ctx.error(
+                "power_wiring",
+                f"source_unit {c.source_unit} for {source.id}, but the BOM has only {count}",
+            )
+            return None
+        return c.source_unit
+
+    def name(self, source: Part, unit: int) -> str:
+        return f"{source.id} #{unit}" if self.ctx.qty[source.id] > 1 else source.id
 
     def units(self, edge: Edge) -> int:
         return edge.conn.quantity or self.ctx.qty[edge.load.id]
@@ -98,11 +138,12 @@ class PowerChecker:
     # ---- voltage --------------------------------------------------------------
 
     def check_voltages(self) -> None:
-        groups: dict[tuple[str, str], list[Edge]] = {}
+        groups: dict[tuple[str, str, int], list[Edge]] = {}
         for e in self.edges:
             groups.setdefault(e.key, []).append(e)
         for key, edges in groups.items():
             source, out = edges[0].source, edges[0].output
+            label = self.name(source, key[2])
             adjustable = bool(source.specs.attributes.get("adjustable")) and out.min_v < out.max_v
             if adjustable:
                 lo = max([out.min_v] + [e.input.min_v for e in edges])
@@ -113,15 +154,14 @@ class PowerChecker:
                     )
                     self.ctx.error(
                         "voltage",
-                        f"no single setting of adjustable {source.id} suits all its loads "
-                        f"({ranges})",
+                        f"no single setting of adjustable {label} suits all its loads ({ranges})",
                     )
                     self.set_voltage[key] = out.max_v
                 else:
                     self.set_voltage[key] = hi
                     self.ctx.warn(
                         "voltage",
-                        f"set adjustable {source.id} output to {hi:g}V with a multimeter "
+                        f"set adjustable {label} output to {hi:g}V with a multimeter "
                         "before connecting loads",
                     )
                 continue
@@ -166,7 +206,13 @@ class PowerChecker:
             need = ctx.qty[pid]
             if part.specs.power_inputs_any_of or len(inputs) == 1:
                 got = sum(fed.get((pid, i.name), 0) for i in inputs)
-                if got < need:
+                if got > need:
+                    ctx.error(
+                        "power_excess",
+                        f"{got} power feeds for {need} {pid}: each unit must be fed exactly "
+                        "once (one input, one supply), or its current gets counted twice",
+                    )
+                elif got < need:
                     options = ", ".join(f"'{i.name}' {fmt_v(i.min_v, i.max_v)}" for i in inputs)
                     ctx.error(
                         "power_missing",
@@ -176,7 +222,13 @@ class PowerChecker:
             else:
                 for i in inputs:
                     got = fed.get((pid, i.name), 0)
-                    if got < need:
+                    if got > need:
+                        ctx.error(
+                            "power_excess",
+                            f"{pid} input '{i.name}' has {got} power feeds for {need} units; "
+                            "feed each unit's input exactly once",
+                        )
+                    elif got < need:
                         ctx.error(
                             "power_missing",
                             f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
@@ -213,8 +265,10 @@ class PowerChecker:
             total.add(Draw(typ, motor.specs.current_peak_ma or typ), n)
         return total
 
-    def unit_draw(self, part: Part, inp: PowerInput, v_in: float, path: frozenset[str]) -> Draw:
-        """Current one unit of `part` pulls through input `inp` when fed `v_in` volts."""
+    def unit_draw(
+        self, part: Part, inp: PowerInput, v_in: float, unit: int, path: frozenset[str]
+    ) -> Draw:
+        """Current unit `unit` of `part` pulls through input `inp` when fed `v_in` volts."""
         s = part.specs
         qty = self.ctx.qty[part.id]
         draw = Draw()
@@ -222,21 +276,48 @@ class PowerChecker:
             typ = s.current_typical_ma or 0
             draw.add(Draw(typ, s.current_peak_ma or typ))
             for out in s.power_outputs:
-                downstream = self.output_load(part, out, path)
-                v_out = self.set_voltage.get((part.id, out.name), out.max_v)
+                downstream = self.output_load(part, out, unit, path)
+                v_out = self.set_voltage.get((part.id, out.name, unit), out.max_v)
                 topology = str(s.attributes.get("topology", ""))
                 if topology in SWITCHING:
                     eff = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
                     factor = v_out / (v_in * eff)
                 else:
                     factor = 1.0  # linear regulators and pass-through pins: current in = out
-                draw.add(downstream, factor / qty)
+                draw.add(downstream, factor)
         if self.motor_input(part, inp):
+            # Motor channels aren't assigned to driver units, so split motor current evenly.
             draw.add(self.motor_draw(part), 1 / qty)
         return draw
 
-    def output_load(self, source: Part, out: PowerOutput, path: frozenset[str]) -> Draw:
-        key = (source.id, out.name)
+    def edge_draw(self, e: Edge, path: frozenset[str]) -> Draw:
+        """What one connection pulls from its source: `units(e)` of the load's units.
+
+        Units of a load can differ (two regulators carrying different loads), and the
+        connection doesn't say which ones it feeds, so take the heaviest ones.
+
+        Known limitation: there's no load_unit, so if two differently loaded regulators
+        are fed by *separate* upstream supplies, each supply is charged for the heavier
+        regulator. That over-counts (safe direction) rather than missing an overload.
+        """
+        v = self.supply_voltage(e)
+        if not e.load.specs.power_outputs:
+            # Leaf loads (servos, sensors) are identical per unit: no need to walk each one.
+            total = Draw()
+            total.add(self.unit_draw(e.load, e.input, v, 1, path), self.units(e))
+            return total
+        per_unit = [
+            self.unit_draw(e.load, e.input, v, u, path)
+            for u in range(1, self.ctx.qty[e.load.id] + 1)
+        ]
+        per_unit.sort(key=lambda d: d.peak, reverse=True)
+        total = Draw()
+        for d in per_unit[: self.units(e)]:
+            total.add(d)
+        return total
+
+    def output_load(self, source: Part, out: PowerOutput, unit: int, path: frozenset[str]) -> Draw:
+        key = (source.id, out.name, unit)
         if key in self._output_load:
             return self._output_load[key]
         if source.id in path:
@@ -245,32 +326,32 @@ class PowerChecker:
         total = Draw()
         for e in self.edges:
             if e.key == key:
-                d = self.unit_draw(e.load, e.input, self.supply_voltage(e), path | {source.id})
-                total.add(d, self.units(e))
+                total.add(self.edge_draw(e, path | {source.id}))
         self._output_load[key] = total
         return total
 
     def check_current(self) -> None:
         outputs = {e.key: (e.source, e.output) for e in self.edges}
         for key, (source, out) in outputs.items():
-            load = self.output_load(source, out, frozenset())
-            capacity = out.max_current_ma * self.ctx.qty[source.id]
+            unit = key[2]
+            load = self.output_load(source, out, unit, frozenset())
+            capacity = out.max_current_ma
             if load.peak <= capacity:
                 continue
             contributors = []
             for e in self.edges:
                 if e.key == key:
-                    d = self.unit_draw(
-                        e.load, e.input, self.supply_voltage(e), frozenset({source.id})
-                    )
-                    contributors.append((d.peak * self.units(e), f"{self.units(e)}x {e.load.id}"))
+                    d = self.edge_draw(e, frozenset({source.id}))
+                    contributors.append((d.peak, f"{self.units(e)}x {e.load.id}"))
             contributors.sort(reverse=True)
             top = ", ".join(f"{name} {fmt_ma(ma)}" for ma, name in contributors[:3])
             self.ctx.error(
                 "power_current",
-                f"{source.id} '{out.name}' can supply {fmt_ma(capacity)} but its loads can draw "
+                f"{self.name(source, unit)} '{out.name}' can supply {fmt_ma(capacity)} but its "
+                f"loads can draw "
                 f"{fmt_ma(load.peak)} at peak ({fmt_ma(load.typical)} typical); biggest: {top}. "
-                "Use a higher-current source or split the loads across more sources.",
+                "Use a higher-current source, or add more units and split the loads between "
+                "them with source_unit.",
             )
 
     def check_battery_runtime(self) -> None:
@@ -280,7 +361,9 @@ class PowerChecker:
             for out in part.specs.power_outputs:
                 if not out.capacity_mah:
                     continue
-                load = self.output_load(part, out, frozenset())
+                load = Draw()
+                for unit in range(1, self.ctx.qty[pid] + 1):
+                    load.add(self.output_load(part, out, unit, frozenset()))
                 if load.typical <= 0:
                     continue
                 capacity = out.capacity_mah * self.ctx.qty[pid] * USABLE_BATTERY_FRACTION

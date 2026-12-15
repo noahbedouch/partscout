@@ -105,7 +105,7 @@ def test_regulator_input_current_accounts_for_voltage_step_down(catalog: Catalog
     checker.check_voltages()
     lipo = catalog.get("lipo-2s-2200-25c")
     assert lipo is not None
-    battery_load = checker.output_load(lipo, lipo.specs.power_outputs[0], frozenset())
+    battery_load = checker.output_load(lipo, lipo.specs.power_outputs[0], 1, frozenset())
     # 8.55A peak at 5V through a 90%-efficient buck from a 6.4V (empty) pack.
     regulator_out = 12 * 700 + 100 + 10 + 40
     assert battery_load.peak == pytest.approx(regulator_out * 5.0 / (6.4 * 0.9) + 2 * 2)
@@ -166,7 +166,8 @@ def test_weak_battery_runtime_warning(catalog: Catalog) -> None:
         [line("lipo-2s-2200-25c"), line("pololu-d36v50f5", 2), line("towerpro-mg996r", 20)],
         [
             power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
-            power("pololu-d36v50f5", "VOUT", "towerpro-mg996r", "V+"),
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg996r", "V+", 10, unit=1),
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg996r", "V+", 10, unit=2),
         ],
         [],
     )
@@ -189,6 +190,106 @@ def test_voltage_far_too_low_is_an_error(catalog: Catalog) -> None:
     )
     errors, _ = check(sub, catalog)
     assert any("voltage too low" in e.message for e in errors)
+
+
+# ---- per-unit supplies -----------------------------------------------------------
+
+
+def two_regulators_feeding(load: str, load_input: str, *conns: dict[str, Any]) -> dict[str, Any]:
+    return submission(
+        [line("lipo-2s-2200-25c"), line("pololu-d24v22f5", 2), line(load)],
+        [power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "VIN"), *conns],
+        [],
+    )
+
+
+def test_pooled_supplies_need_unit_assignment(catalog: Catalog) -> None:
+    errors, _ = check(quadruped(regulators=2, assign_units=False), catalog)
+    wiring = [e for e in errors if e.check == "power_wiring"]
+    assert len(wiring) == 1  # one hint per source, not one per connection
+    assert "set source_unit (1-2)" in wiring[0].message
+
+
+def test_indivisible_load_cant_use_two_supplies_capacity(catalog: Catalog) -> None:
+    # A Pi 5 peaks at 3A; each D24V22F5 gives 2.5A. Two of them pool to 5A, but the Pi
+    # draws from one regulator, so this must fail.
+    sub = two_regulators_feeding(
+        "raspberry-pi-5-4gb",
+        "USB-C",
+        power("pololu-d24v22f5", "VOUT", "raspberry-pi-5-4gb", "USB-C", unit=1),
+    )
+    errors, _ = check(sub, catalog)
+    current = [e for e in errors if e.check == "power_current"]
+    assert current and "pololu-d24v22f5 #1 'VOUT' can supply 2.50A" in current[0].message
+
+
+def test_load_fed_from_both_units_is_rejected(catalog: Catalog) -> None:
+    sub = two_regulators_feeding(
+        "towerpro-mg90s",
+        "V+",
+        power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=1),
+        power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=2),
+    )
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_excess" and "2 power feeds for 1" in e.message for e in errors)
+
+
+def test_board_fed_through_two_inputs_is_rejected(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"].append(line("usb-c-5v-3a-psu"))
+    sub["power_connections"].append(
+        power("usb-c-5v-3a-psu", "USB-C 5V", "raspberry-pi-pico", "USB (VBUS)")
+    )
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_excess" and "raspberry-pi-pico" in e.message for e in errors)
+
+
+def test_connection_quantity_above_bom_is_rejected(catalog: Catalog) -> None:
+    sub = two_regulators_feeding(
+        "towerpro-mg90s",
+        "V+",
+        power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", 2, unit=1),
+    )
+    errors, _ = check(sub, catalog)
+    assert any("feeds 2 towerpro-mg90s but the BOM has only 1" in e.message for e in errors)
+
+
+def test_source_unit_out_of_range(catalog: Catalog) -> None:
+    sub = two_regulators_feeding(
+        "towerpro-mg90s",
+        "V+",
+        power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=3),
+    )
+    errors, _ = check(sub, catalog)
+    assert any("source_unit 3" in e.message and "only 2" in e.message for e in errors)
+
+
+def test_unbalanced_split_overloads_one_unit(catalog: Catalog) -> None:
+    sub = quadruped(regulators=2)
+    sub["power_connections"][1] = power(
+        "pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 10, unit=1
+    )
+    sub["power_connections"][2] = power(
+        "pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 2, unit=2
+    )
+    errors, _ = check(sub, catalog)
+    current = [e for e in errors if e.check == "power_current"]
+    assert len(current) == 1 and "pololu-d36v50f5 #1" in current[0].message
+
+
+def test_battery_sees_each_regulator_units_actual_load(catalog: Catalog) -> None:
+    # Two regulators, one heavily loaded: the battery feeding both must carry the sum,
+    # with each unit's input current scaled from its own output.
+    ctx = Context.build(build(quadruped(2), catalog), catalog)
+    checker = PowerChecker(ctx)
+    checker.resolve_edges()
+    checker.check_voltages()
+    reg = catalog.get("pololu-d36v50f5")
+    assert reg is not None
+    unit1 = checker.output_load(reg, reg.specs.power_outputs[0], 1, frozenset())
+    unit2 = checker.output_load(reg, reg.specs.power_outputs[0], 2, frozenset())
+    assert unit1.peak == 6 * 700
+    assert unit2.peak == 6 * 700 + 150
 
 
 # ---- motor drivers ---------------------------------------------------------------

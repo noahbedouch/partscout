@@ -65,6 +65,7 @@ describe('App', () => {
             load: 'towerpro-sg90',
             load_input: 'V+',
             quantity: null,
+            source_unit: 2,
           },
         ],
         signal_connections: [],
@@ -99,7 +100,7 @@ describe('App', () => {
     expect(screen.getByText(/Passed verification/)).toHaveTextContent('after 1 revision')
     expect(screen.getByText('Two sensors share 0x29')).toBeInTheDocument()
     // Wiring uses catalog names where known, ids otherwise.
-    expect(screen.getByText(/some-regulator \(VOUT\)/)).toHaveTextContent(
+    expect(screen.getByText(/some-regulator #2 \(VOUT\)/)).toHaveTextContent(
       'TowerPro SG90 Micro Servo (V+)',
     )
   })

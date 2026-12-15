@@ -10,6 +10,7 @@ from tests.fakes import FakeClient, FakeResponse, text, tool_call
 from tests.test_tools import valid_submission
 
 REQUEST = DesignRequest(prompt="a small robot car that drives around", budget_usd=50)
+QUAD_REQUEST = DesignRequest(prompt="a quadruped robot that walks, under $250")
 
 
 def test_search_then_submit(catalog: Catalog) -> None:
@@ -123,3 +124,64 @@ def test_refusal_raises(catalog: Catalog) -> None:
     client = FakeClient([FakeResponse([], stop_reason="refusal")])
     with pytest.raises(AgentError, match="declined"):
         run_design(REQUEST, catalog, client)
+
+
+def test_repeated_identical_rejection_stops_early(catalog: Catalog) -> None:
+    stuck = quadruped(regulators=1)
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, stuck, "call_1")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, stuck, "call_2")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_3")]),
+        ]
+    )
+    with pytest.raises(AgentError, match="same problems"):
+        run_design(REQUEST, catalog, client)
+    assert len(client.messages.calls) == 2  # stopped instead of spending a third call
+
+
+def test_different_rejections_keep_going(catalog: Catalog) -> None:
+    unassigned = quadruped(regulators=2, assign_units=False)
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=1), "call_1")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, unassigned, "call_2")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_3")]),
+        ]
+    )
+    request = DesignRequest(prompt="a quadruped robot that walks, under $250")
+    result = run_design(request, catalog, client)
+    assert result.stats.rejected_submissions == 2
+
+
+@pytest.mark.parametrize("valid_first", [True, False])
+def test_valid_design_beside_a_repeated_rejection_is_accepted(
+    catalog: Catalog, valid_first: bool
+) -> None:
+    bad, good = quadruped(regulators=1), quadruped(regulators=2)
+    second_turn = [tool_call(SUBMIT_DESIGN, bad, "b"), tool_call(SUBMIT_DESIGN, good, "c")]
+    if valid_first:
+        second_turn.reverse()
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, bad, "a")]),
+            FakeResponse(second_turn),
+        ]
+    )
+    result = run_design(QUAD_REQUEST, catalog, client)
+    assert len(result.design.bom_lines) == 6
+    assert result.stats.rejected_submissions == 2
+
+
+def test_duplicate_bad_blocks_in_one_turn_still_get_feedback(catalog: Catalog) -> None:
+    bad = quadruped(regulators=1)
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, bad, "a"), tool_call(SUBMIT_DESIGN, bad, "b")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "c")]),
+        ]
+    )
+    result = run_design(QUAD_REQUEST, catalog, client)
+    assert result.stats.iterations == 2
+    feedback = client.messages.calls[1]["messages"][-1]["content"]
+    assert [r["tool_use_id"] for r in feedback] == ["a", "b"]

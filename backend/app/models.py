@@ -131,6 +131,8 @@ class PowerConnection(BaseModel):
     load: str  # part id
     load_input: str  # name of one of the load's power_inputs
     quantity: int | None = Field(default=None, ge=1)  # units of the load fed; None = all
+    # Which unit of the source feeds this (1-based). Required when the BOM has several.
+    source_unit: int | None = Field(default=None, ge=1)
 
 
 class SignalConnection(BaseModel):
