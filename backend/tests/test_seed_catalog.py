@@ -25,7 +25,7 @@ def test_core_categories_are_covered(catalog: Catalog) -> None:
 
 
 def test_electrical_parts_have_power_data(catalog: Catalog) -> None:
-    passive = {Category.CONNECTOR, Category.STRUCTURAL, Category.BATTERY}
+    passive = {Category.CONNECTOR, Category.STRUCTURAL, Category.BATTERY, Category.POWER_SUPPLY}
     for part in catalog.all():
         if part.category in passive:
             continue
@@ -42,7 +42,7 @@ def test_peak_current_is_at_least_typical(catalog: Catalog) -> None:
 
 def test_power_parts_have_outputs(catalog: Catalog) -> None:
     for part in catalog.all():
-        if part.category in (Category.REGULATOR, Category.BATTERY):
+        if part.category in (Category.REGULATOR, Category.BATTERY, Category.POWER_SUPPLY):
             assert part.specs.power_outputs, f"{part.id} has no power_outputs"
         if part.category == Category.BATTERY:
             assert part.specs.power_outputs[0].capacity_mah, f"{part.id} has no capacity"

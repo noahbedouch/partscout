@@ -12,8 +12,9 @@ project and picks parts from a structured catalog; plain code checks power,
 voltage, interfaces, and budget, and sends specific failures back to the agent
 until the design passes.
 
-> Status: early development (phase 1). Type a project, get a parts list chosen
-> from the catalog by a Claude tool-use agent. Verification (phase 2) is next.
+> Status: phase 2. Type a project, get a parts list chosen from the catalog by a
+> Claude tool-use agent and checked by a deterministic verifier (power budget,
+> voltages, interfaces, logic levels, budget) that sends failures back for revision.
 
 ## Architecture
 
@@ -21,7 +22,7 @@ until the design passes.
  React (Vite)  ──/api──▶  FastAPI  ──▶  Agent loop  ◀──▶  Claude (tool use)
                             │             │
                             │             ├─ search_parts / get_part ──▶ Catalog
-                            │             └─ submit_design ──▶ Verifier (phase 2)
+                            │             └─ submit_design ──▶ Verifier
                             │                                   │ failures
                             │             ◀─────────────────────┘
                             └──▶ Catalog: seed JSON now, Postgres + pgvector next

@@ -37,11 +37,35 @@ export interface BOMLine {
   reason: string
 }
 
+export interface PowerConnection {
+  source: string
+  source_output: string
+  load: string
+  load_input: string
+  quantity: number | null
+}
+
+export interface SignalConnection {
+  provider: string
+  consumer: string
+  interface: string
+  quantity: number | null
+}
+
+export interface Issue {
+  check: string
+  severity: 'error' | 'warning'
+  message: string
+}
+
 export interface Design {
   project: string
   subsystems: { name: string; purpose: string }[]
   bom_lines: BOMLine[]
+  power_connections: PowerConnection[]
+  signal_connections: SignalConnection[]
   notes: string[]
+  warnings: Issue[]
   total_cost_usd: number
 }
 
@@ -54,6 +78,7 @@ export interface RunStats {
   cache_read_tokens: number
   cache_write_tokens: number
   rejected_submissions: number
+  verification_rounds: number
 }
 
 export interface DesignResult {

@@ -44,6 +44,7 @@ def test_design_endpoint_returns_agent_result(
             cache_read_tokens=0,
             cache_write_tokens=0,
             rejected_submissions=0,
+            verification_rounds=0,
         )
         return DesignResult(design=design, stats=stats)
 

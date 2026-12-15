@@ -58,7 +58,18 @@ describe('App', () => {
         bom_lines: [
           { part_id: 'towerpro-sg90', quantity: 4, subsystem: 'actuation', reason: 'cheap and light' },
         ],
+        power_connections: [
+          {
+            source: 'some-regulator',
+            source_output: 'VOUT',
+            load: 'towerpro-sg90',
+            load_input: 'V+',
+            quantity: null,
+          },
+        ],
+        signal_connections: [],
         notes: ['Power servos from a separate 5V supply.'],
+        warnings: [{ check: 'i2c_address', severity: 'warning', message: 'Two sensors share 0x29' }],
         total_cost_usd: 12,
       },
       stats: {
@@ -69,7 +80,8 @@ describe('App', () => {
         output_tokens: 200,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
-        rejected_submissions: 0,
+        rejected_submissions: 1,
+        verification_rounds: 2,
       },
     }
     mockFetch((url) => (url.endsWith('/designs') ? json(result) : json([servo])))
@@ -84,6 +96,12 @@ describe('App', () => {
     expect(screen.getByText('Total: $12.00')).toBeInTheDocument()
     expect(screen.getByText('Power servos from a separate 5V supply.')).toBeInTheDocument()
     expect(screen.getByText(/3 model calls/)).toBeInTheDocument()
+    expect(screen.getByText(/Passed verification/)).toHaveTextContent('after 1 revision')
+    expect(screen.getByText('Two sensors share 0x29')).toBeInTheDocument()
+    // Wiring uses catalog names where known, ids otherwise.
+    expect(screen.getByText(/some-regulator \(VOUT\)/)).toHaveTextContent(
+      'TowerPro SG90 Micro Servo (V+)',
+    )
   })
 
   it('shows the error message when the design request fails', async () => {

@@ -3,6 +3,7 @@ from typing import Any
 
 from app.catalog import Catalog
 from app.tools import GET_PART, SEARCH_PARTS, SUBMIT_DESIGN, TOOLS, execute_tool
+from tests.designs import quadruped, robot_car
 
 PROJECT = "a small robot car"
 
@@ -12,22 +13,7 @@ def run(name: str, tool_input: dict[str, Any], catalog: Catalog) -> Any:
 
 
 def valid_submission() -> dict[str, Any]:
-    return {
-        "subsystems": [
-            {"name": "control", "purpose": "brain"},
-            {"name": "drive", "purpose": "wheels"},
-        ],
-        "bom_lines": [
-            {"part_id": "raspberry-pi-pico", "quantity": 1, "subsystem": "control", "reason": "x"},
-            {
-                "part_id": "adafruit-tt-motor-200rpm",
-                "quantity": 2,
-                "subsystem": "drive",
-                "reason": "y",
-            },
-        ],
-        "notes": ["power motors separately"],
-    }
+    return robot_car()
 
 
 def test_tool_definitions_are_well_formed() -> None:
@@ -72,7 +58,9 @@ def test_submit_valid_design_computes_total(catalog: Catalog) -> None:
     assert not out.is_error
     assert out.design is not None
     assert out.design.project == PROJECT
-    assert out.design.total_cost_usd == round(4.0 + 2 * 2.95, 2)
+    assert out.design.total_cost_usd == round(4.0 + 4.95 + 2 * 2.95 + 5.0, 2)
+    assert out.verified
+    assert {w.check for w in out.design.warnings} == {"voltage", "motor_voltage"}
 
 
 def test_submit_rejects_unknown_parts_and_subsystems(catalog: Catalog) -> None:
@@ -95,3 +83,25 @@ def test_submit_rejects_duplicate_lines(catalog: Catalog) -> None:
 
 def test_unknown_tool(catalog: Catalog) -> None:
     assert run("launch_rocket", {}, catalog).is_error
+
+
+def test_submit_failing_verification_is_sent_back(catalog: Catalog) -> None:
+    out = run(SUBMIT_DESIGN, quadruped(regulators=1), catalog)
+    assert out.is_error and out.verified and out.design is None
+    assert "failed verification" in out.content
+    assert "[power_current]" in out.content
+
+
+def test_submit_checks_budget(catalog: Catalog) -> None:
+    out = execute_tool(
+        SUBMIT_DESIGN, quadruped(regulators=2), catalog, project=PROJECT, budget_usd=100
+    )
+    assert out.is_error
+    assert "[budget]" in out.content
+
+
+def test_search_summary_shows_power_input_rule(catalog: Catalog) -> None:
+    out = run(SEARCH_PARTS, {"query": "pico", "category": "microcontroller", "limit": 1}, catalog)
+    pico = json.loads(out.content)[0]
+    assert pico["power_inputs_needed"] == "any one"
+    assert pico["power_inputs"][0] == {"name": "VSYS pin", "min_v": 1.8, "max_v": 5.5}

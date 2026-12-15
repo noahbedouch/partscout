@@ -1,0 +1,333 @@
+from typing import Any
+
+import pytest
+
+from app.catalog import Catalog
+from app.models import Design, Issue
+from app.verify import infer_budget, verify_design
+from app.verify.context import Context
+from app.verify.power import PowerChecker
+from tests.designs import line, power, quadruped, robot_car, signal, submission
+
+
+def build(sub: dict[str, Any], catalog: Catalog) -> Design:
+    total = sum(
+        catalog.get(b["part_id"]).price_usd * b["quantity"]  # type: ignore[union-attr]
+        for b in sub["bom_lines"]
+    )
+    return Design.model_validate({**sub, "project": "test", "total_cost_usd": round(total, 2)})
+
+
+def check(
+    sub: dict[str, Any], catalog: Catalog, budget: float | None = None
+) -> tuple[list[Issue], list[Issue]]:
+    issues = verify_design(build(sub, catalog), catalog, budget)
+    return (
+        [i for i in issues if i.severity == "error"],
+        [i for i in issues if i.severity == "warning"],
+    )
+
+
+def checks(issues: list[Issue]) -> set[str]:
+    return {i.check for i in issues}
+
+
+# ---- whole designs ---------------------------------------------------------------
+
+
+def test_robot_car_passes(catalog: Catalog) -> None:
+    errors, warnings = check(robot_car(), catalog)
+    assert errors == []
+    # A single 18650 cell (2.5-4.2V) sags below the DRV8833's and TT motor's minimums.
+    assert checks(warnings) == {"voltage", "motor_voltage"}
+
+
+def test_quadruped_overloads_single_regulator(catalog: Catalog) -> None:
+    errors, _ = check(quadruped(regulators=1), catalog)
+    assert checks(errors) == {"power_current"}
+    msg = errors[0].message
+    assert "pololu-d36v50f5" in msg and "5.50A" in msg
+    assert "12x towerpro-mg90s 8.40A" in msg
+
+
+def test_quadruped_with_two_regulators_passes(catalog: Catalog) -> None:
+    errors, warnings = check(quadruped(regulators=2), catalog, budget=250)
+    assert errors == []
+    assert warnings == []
+
+
+# ---- power -----------------------------------------------------------------------
+
+
+def test_voltage_too_high(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["power_connections"][1] = power("lipo-2s-2200-25c", "Pack", "towerpro-mg90s", "V+")
+    errors, _ = check(sub, catalog)
+    voltage = [e for e in errors if e.check == "voltage"]
+    assert voltage and "voltage too high" in voltage[0].message
+
+
+def test_unpowered_part(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["power_connections"].pop(0)  # nothing powers the Pico
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_missing" and "raspberry-pi-pico" in e.message for e in errors)
+
+
+def test_multi_rail_part_needs_every_input(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"][1] = line("sparkfun-tb6612fng")
+    sub["power_connections"][1] = power(
+        "samsung-18650-25r", "Cell", "sparkfun-tb6612fng", "VCC (logic)"
+    )
+    sub["signal_connections"] = [
+        signal("raspberry-pi-pico", "sparkfun-tb6612fng", "pwm"),
+        signal("raspberry-pi-pico", "sparkfun-tb6612fng", "gpio"),
+        signal("sparkfun-tb6612fng", "adafruit-tt-motor-200rpm", "dc_motor"),
+    ]
+    errors, _ = check(sub, catalog)
+    missing = [e for e in errors if e.check == "power_missing"]
+    assert len(missing) == 1 and "VM (motor supply)" in missing[0].message
+
+
+def test_unknown_output_name_lists_valid_names(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["power_connections"][1]["source_output"] = "5V OUT"
+    errors, _ = check(sub, catalog)
+    wiring = [e for e in errors if e.check == "power_wiring"]
+    assert wiring and "['VOUT']" in wiring[0].message
+
+
+def test_regulator_input_current_accounts_for_voltage_step_down(catalog: Catalog) -> None:
+    ctx = Context.build(build(quadruped(2), catalog), catalog)
+    checker = PowerChecker(ctx)
+    checker.resolve_edges()
+    checker.check_voltages()
+    lipo = catalog.get("lipo-2s-2200-25c")
+    assert lipo is not None
+    battery_load = checker.output_load(lipo, lipo.specs.power_outputs[0], frozenset())
+    # 8.55A peak at 5V through a 90%-efficient buck from a 6.4V (empty) pack.
+    regulator_out = 12 * 700 + 100 + 10 + 40
+    assert battery_load.peak == pytest.approx(regulator_out * 5.0 / (6.4 * 0.9) + 2 * 2)
+
+
+def test_adjustable_regulator_gets_a_set_point(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"].append(line("lm2596-buck-module"))
+    sub["bom_lines"][3] = line("lipo-2s-2200-25c")
+    sub["power_connections"] = [
+        power("lipo-2s-2200-25c", "Pack", "lm2596-buck-module", "IN+"),
+        power("lm2596-buck-module", "OUT+ (adjustable)", "raspberry-pi-pico", "VSYS pin"),
+        power("lipo-2s-2200-25c", "Pack", "adafruit-drv8833", "VM (motor supply)"),
+    ]
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert any("set adjustable lm2596-buck-module output to 5.5V" in w.message for w in warnings)
+
+
+def test_adjustable_regulator_with_incompatible_loads(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["bom_lines"].append(line("lm2596-buck-module"))
+    sub["bom_lines"].append(line("esp32-devkitc-v4"))
+    sub["power_connections"] += [
+        power("lipo-2s-2200-25c", "Pack", "lm2596-buck-module", "IN+"),
+        power("lm2596-buck-module", "OUT+ (adjustable)", "towerpro-mg90s", "V+", 1),
+        power(
+            "lm2596-buck-module",
+            "OUT+ (adjustable)",
+            "esp32-devkitc-v4",
+            "3V3 pin (bypasses regulator)",
+        ),
+    ]
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "voltage" and "no single setting" in e.message for e in errors)
+
+
+def test_power_loop_is_caught(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"].append(line("pololu-d24v22f5"))
+    sub["power_connections"].append(power("pololu-d24v22f5", "VOUT", "pololu-d24v22f5", "VIN"))
+    errors, _ = check(sub, catalog)
+    assert any("power loop" in e.message for e in errors)
+
+
+def test_motor_powered_directly_is_ignored_with_warning(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["power_connections"].append(
+        power("samsung-18650-25r", "Cell", "adafruit-tt-motor-200rpm", "Motor terminals")
+    )
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert any("gets power through its motor driver" in w.message for w in warnings)
+
+
+def test_weak_battery_runtime_warning(catalog: Catalog) -> None:
+    sub = submission(
+        [line("lipo-2s-2200-25c"), line("pololu-d36v50f5", 2), line("towerpro-mg996r", 20)],
+        [
+            power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
+            power("pololu-d36v50f5", "VOUT", "towerpro-mg996r", "V+"),
+        ],
+        [],
+    )
+    _, warnings = check(sub, catalog)
+    runtime = [w for w in warnings if w.check == "battery_runtime"]
+    assert runtime and "lasts only about" in runtime[0].message
+
+
+def test_battery_sag_below_minimum_warns(catalog: Catalog) -> None:
+    errors, warnings = check(robot_car(), catalog)
+    assert errors == []
+    assert any("may cut out" in w.message and "adafruit-drv8833" in w.message for w in warnings)
+
+
+def test_voltage_far_too_low_is_an_error(catalog: Catalog) -> None:
+    sub = submission(
+        [line("samsung-18650-25r"), line("pololu-d24v22f5")],
+        [power("samsung-18650-25r", "Cell", "pololu-d24v22f5", "VIN")],
+        [],
+    )
+    errors, _ = check(sub, catalog)
+    assert any("voltage too low" in e.message for e in errors)
+
+
+# ---- motor drivers ---------------------------------------------------------------
+
+
+def test_motor_stall_above_driver_continuous_rating_warns(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"][2] = line("pololu-micro-metal-gearmotor-100-1-hp", 2)
+    sub["signal_connections"][1] = signal(
+        "adafruit-drv8833", "pololu-micro-metal-gearmotor-100-1-hp", "dc_motor"
+    )
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert "driver_current" in checks(warnings)
+
+
+def test_stepper_needs_heatsink_on_a4988(catalog: Catalog) -> None:
+    sub = submission(
+        [
+            line("arduino-uno-r3"),
+            line("pololu-a4988"),
+            line("nema17-17hs4401"),
+            line("wall-adapter-12v-2a"),
+        ],
+        [
+            power("wall-adapter-12v-2a", "Barrel 12V", "arduino-uno-r3", "VIN / barrel jack"),
+            power("wall-adapter-12v-2a", "Barrel 12V", "pololu-a4988", "VMOT (motor supply)"),
+            power("arduino-uno-r3", "3.3V pin", "pololu-a4988", "VDD (logic)"),
+        ],
+        [
+            signal("arduino-uno-r3", "pololu-a4988", "gpio"),
+            signal("pololu-a4988", "nema17-17hs4401", "stepper"),
+        ],
+    )
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert any("heatsink" in w.message for w in warnings)
+
+
+# ---- signals ---------------------------------------------------------------------
+
+
+def test_missing_interface(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["signal_connections"].pop(1)  # servos get no pwm
+    errors, _ = check(sub, catalog)
+    assert any(
+        e.check == "interface_missing" and "12 of 12 towerpro-mg90s" in e.message for e in errors
+    )
+
+
+def test_interface_capacity(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["bom_lines"][2] = line("towerpro-mg90s", 18)
+    errors, _ = check(sub, catalog)
+    capacity = [e for e in errors if e.check == "interface_capacity"]
+    assert capacity and "provides 16 pwm but 18" in capacity[0].message
+
+
+def test_provider_must_offer_the_interface(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["signal_connections"][1] = signal(
+        "raspberry-pi-pico", "adafruit-tt-motor-200rpm", "dc_motor"
+    )
+    errors, _ = check(sub, catalog)
+    assert any("doesn't provide dc_motor" in e.message for e in errors)
+
+
+def test_5v_sensor_on_3v3_controller_needs_level_shifter(catalog: Catalog) -> None:
+    sub = robot_car()
+    sub["bom_lines"].append(line("hc-sr04"))
+    sub["bom_lines"].append(line("pololu-d24v22f5"))
+    sub["bom_lines"][3] = line("lipo-2s-2200-25c")
+    sub["power_connections"] = [
+        power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "VIN"),
+        power("pololu-d24v22f5", "VOUT", "raspberry-pi-pico", "VSYS pin"),
+        power("pololu-d24v22f5", "VOUT", "hc-sr04", "VCC"),
+        power("lipo-2s-2200-25c", "Pack", "adafruit-drv8833", "VM (motor supply)"),
+    ]
+    sub["signal_connections"].append(signal("raspberry-pi-pico", "hc-sr04", "gpio"))
+    errors, _ = check(sub, catalog)
+    assert checks(errors) == {"logic_level"}
+
+    sub["bom_lines"].append(line("sparkfun-logic-level-converter"))
+    sub["power_connections"] += [
+        power(
+            "raspberry-pi-pico",
+            "3V3(OUT) pin",
+            "sparkfun-logic-level-converter",
+            "LV (low side reference)",
+        ),
+        power(
+            "pololu-d24v22f5", "VOUT", "sparkfun-logic-level-converter", "HV (high side reference)"
+        ),
+    ]
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert "logic_level" in checks(warnings)
+
+
+def test_controller_pin_budget(catalog: Catalog) -> None:
+    sub = submission(
+        [line("arduino-uno-r3"), line("hc-sr04", 11), line("wall-adapter-12v-2a")],
+        [
+            power("wall-adapter-12v-2a", "Barrel 12V", "arduino-uno-r3", "VIN / barrel jack"),
+        ],
+        [signal("arduino-uno-r3", "hc-sr04", "gpio")],
+    )
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "pin_count" or e.check == "interface_capacity" for e in errors)
+
+
+def test_duplicate_i2c_addresses_warn(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["bom_lines"][5] = line("adafruit-vl53l0x", 2)
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert any(w.check == "i2c_address" and "0x29" in w.message for w in warnings)
+
+
+# ---- budget ----------------------------------------------------------------------
+
+
+def test_over_budget(catalog: Catalog) -> None:
+    errors, _ = check(quadruped(2), catalog, budget=100)
+    budget = [e for e in errors if e.check == "budget"]
+    assert budget and "over the $100.00 budget" in budget[0].message
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("a quadruped robot under $250", 250),
+        ("weather station, budget of $80", 80),
+        ("robot arm, less than $1,200 total", 1200),
+        ("max $45.50 please", 45.5),
+        ("a line-following robot", None),
+        ("I spent $30 last time on a car", None),
+    ],
+)
+def test_infer_budget(prompt: str, expected: float | None) -> None:
+    assert infer_budget(prompt) == expected

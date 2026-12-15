@@ -1,0 +1,364 @@
+"""Power checks: wiring references, voltage compatibility, every part powered, current budget.
+
+The agent declares a power tree (which output feeds which input). We walk it from
+the loads up: each source must cover the worst-case (peak) current of everything
+downstream. A step-down regulator's input current is its output power divided by
+the input voltage and efficiency, so a 5V 4A load on a 7.4V battery draws ~3A.
+"""
+
+from dataclasses import dataclass
+
+from app.models import Category, Part, PowerConnection, PowerInput, PowerOutput
+from app.verify.context import (
+    DRIVEN_INTERFACES,
+    Context,
+    find_input,
+    find_output,
+    fmt_ma,
+    fmt_v,
+    is_driven,
+)
+
+SWITCHING = {"buck", "boost", "buck-boost"}
+DEFAULT_EFFICIENCY = 0.85
+MIN_RUNTIME_MINUTES = 15
+USABLE_BATTERY_FRACTION = 0.8
+
+
+@dataclass
+class Edge:
+    conn: PowerConnection
+    source: Part
+    output: PowerOutput
+    load: Part
+    input: PowerInput
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.source.id, self.output.name)
+
+
+@dataclass
+class Draw:
+    typical: float = 0.0
+    peak: float = 0.0
+
+    def add(self, other: "Draw", scale: float = 1.0) -> None:
+        self.typical += other.typical * scale
+        self.peak += other.peak * scale
+
+
+class PowerChecker:
+    def __init__(self, ctx: Context) -> None:
+        self.ctx = ctx
+        self.edges: list[Edge] = []
+        self.set_voltage: dict[tuple[str, str], float] = {}  # output -> volts it runs at
+        self._output_load: dict[tuple[str, str], Draw] = {}
+
+    # ---- wiring ---------------------------------------------------------------
+
+    def resolve_edges(self) -> None:
+        ctx = self.ctx
+        for c in ctx.design.power_connections:
+            source, load = ctx.parts.get(c.source), ctx.parts.get(c.load)
+            if source is None or load is None:
+                missing = c.source if source is None else c.load
+                ctx.error("power_wiring", f"power connection uses {missing!r}, not on the BOM")
+                continue
+            output = find_output(source, c.source_output)
+            if output is None:
+                names = [o.name for o in source.specs.power_outputs]
+                ctx.error(
+                    "power_wiring",
+                    f"{source.id} has no power output {c.source_output!r}"
+                    + (f"; its outputs are {names}" if names else "; it can't supply power"),
+                )
+                continue
+            inp = find_input(load, c.load_input)
+            if inp is None:
+                names = [i.name for i in load.specs.power_inputs]
+                ctx.error(
+                    "power_wiring",
+                    f"{load.id} has no power input {c.load_input!r}"
+                    + (f"; its inputs are {names}" if names else "; it takes no power"),
+                )
+                continue
+            if is_driven(load):
+                ctx.warn(
+                    "power_wiring",
+                    f"{load.id} gets power through its motor driver; ignored the direct "
+                    f"connection from {source.id}",
+                )
+                continue
+            self.edges.append(Edge(c, source, output, load, inp))
+
+    def units(self, edge: Edge) -> int:
+        return edge.conn.quantity or self.ctx.qty[edge.load.id]
+
+    # ---- voltage --------------------------------------------------------------
+
+    def check_voltages(self) -> None:
+        groups: dict[tuple[str, str], list[Edge]] = {}
+        for e in self.edges:
+            groups.setdefault(e.key, []).append(e)
+        for key, edges in groups.items():
+            source, out = edges[0].source, edges[0].output
+            adjustable = bool(source.specs.attributes.get("adjustable")) and out.min_v < out.max_v
+            if adjustable:
+                lo = max([out.min_v] + [e.input.min_v for e in edges])
+                hi = min([out.max_v] + [e.input.max_v for e in edges])
+                if lo > hi:
+                    ranges = ", ".join(
+                        f"{e.load.id} {fmt_v(e.input.min_v, e.input.max_v)}" for e in edges
+                    )
+                    self.ctx.error(
+                        "voltage",
+                        f"no single setting of adjustable {source.id} suits all its loads "
+                        f"({ranges})",
+                    )
+                    self.set_voltage[key] = out.max_v
+                else:
+                    self.set_voltage[key] = hi
+                    self.ctx.warn(
+                        "voltage",
+                        f"set adjustable {source.id} output to {hi:g}V with a multimeter "
+                        "before connecting loads",
+                    )
+                continue
+            nominal = out.nominal_v or (out.min_v + out.max_v) / 2
+            self.set_voltage[key] = nominal
+            for e in edges:
+                where = (
+                    f"{source.id} '{out.name}' ({fmt_v(out.min_v, out.max_v)}) for "
+                    f"{e.load.id} '{e.input.name}' ({fmt_v(e.input.min_v, e.input.max_v)})"
+                )
+                if out.max_v > e.input.max_v:
+                    # Over-voltage damages parts: always an error.
+                    self.ctx.error("voltage", f"voltage too high: {where}")
+                elif nominal < e.input.min_v:
+                    self.ctx.error("voltage", f"voltage too low: {where}")
+                elif out.min_v < e.input.min_v:
+                    # A battery sagging below the minimum near empty: the part cuts out early.
+                    self.ctx.warn(
+                        "voltage",
+                        f"{e.load.id} may cut out when {source.id} drops below "
+                        f"{e.input.min_v:g}V near the end of its charge",
+                    )
+
+    def supply_voltage(self, edge: Edge) -> float:
+        """Worst-case voltage a load sees on this edge (lowest, so highest current)."""
+        if edge.source.specs.attributes.get("adjustable") and edge.key in self.set_voltage:
+            return self.set_voltage[edge.key]
+        return edge.output.min_v
+
+    # ---- every part powered ---------------------------------------------------
+
+    def check_coverage(self) -> None:
+        ctx = self.ctx
+        fed: dict[tuple[str, str], int] = {}
+        for e in self.edges:
+            k = (e.load.id, e.input.name)
+            fed[k] = fed.get(k, 0) + self.units(e)
+        for pid, part in ctx.parts.items():
+            inputs = part.specs.power_inputs
+            if not inputs or is_driven(part):
+                continue
+            need = ctx.qty[pid]
+            if part.specs.power_inputs_any_of or len(inputs) == 1:
+                got = sum(fed.get((pid, i.name), 0) for i in inputs)
+                if got < need:
+                    options = ", ".join(f"'{i.name}' {fmt_v(i.min_v, i.max_v)}" for i in inputs)
+                    ctx.error(
+                        "power_missing",
+                        f"{need - got} of {need} {pid} have no power connection "
+                        f"(connect one of: {options})",
+                    )
+            else:
+                for i in inputs:
+                    got = fed.get((pid, i.name), 0)
+                    if got < need:
+                        ctx.error(
+                            "power_missing",
+                            f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
+                            f"for {need - got} of {need} units; every input on this part "
+                            "is required",
+                        )
+
+    # ---- current --------------------------------------------------------------
+
+    def own_input(self, part: Part, inp: PowerInput) -> bool:
+        """Does this input carry the part's own draw? (On multi-rail parts: the logic rail.)"""
+        inputs = part.specs.power_inputs
+        if part.specs.power_inputs_any_of or len(inputs) == 1:
+            return True
+        return inp.name == min(inputs, key=lambda i: i.max_v).name
+
+    def motor_input(self, part: Part, inp: PowerInput) -> bool:
+        """Does this input carry motor current? (On multi-rail drivers: the high-voltage rail.)"""
+        inputs = part.specs.power_inputs
+        if len(inputs) == 1:
+            return True
+        return inp.name == max(inputs, key=lambda i: i.max_v).name
+
+    def motor_draw(self, driver: Part) -> Draw:
+        total = Draw()
+        for s in self.ctx.design.signal_connections:
+            if s.provider != driver.id or s.interface not in DRIVEN_INTERFACES:
+                continue
+            motor = self.ctx.parts.get(s.consumer)
+            if motor is None:
+                continue
+            n = s.quantity or self.ctx.qty[motor.id]
+            typ = motor.specs.current_typical_ma or 0
+            total.add(Draw(typ, motor.specs.current_peak_ma or typ), n)
+        return total
+
+    def unit_draw(self, part: Part, inp: PowerInput, v_in: float, path: frozenset[str]) -> Draw:
+        """Current one unit of `part` pulls through input `inp` when fed `v_in` volts."""
+        s = part.specs
+        qty = self.ctx.qty[part.id]
+        draw = Draw()
+        if self.own_input(part, inp):
+            typ = s.current_typical_ma or 0
+            draw.add(Draw(typ, s.current_peak_ma or typ))
+            for out in s.power_outputs:
+                downstream = self.output_load(part, out, path)
+                v_out = self.set_voltage.get((part.id, out.name), out.max_v)
+                topology = str(s.attributes.get("topology", ""))
+                if topology in SWITCHING:
+                    eff = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
+                    factor = v_out / (v_in * eff)
+                else:
+                    factor = 1.0  # linear regulators and pass-through pins: current in = out
+                draw.add(downstream, factor / qty)
+        if self.motor_input(part, inp):
+            draw.add(self.motor_draw(part), 1 / qty)
+        return draw
+
+    def output_load(self, source: Part, out: PowerOutput, path: frozenset[str]) -> Draw:
+        key = (source.id, out.name)
+        if key in self._output_load:
+            return self._output_load[key]
+        if source.id in path:
+            self.ctx.error("power_wiring", f"power loop through {source.id}: a part feeds itself")
+            return Draw()
+        total = Draw()
+        for e in self.edges:
+            if e.key == key:
+                d = self.unit_draw(e.load, e.input, self.supply_voltage(e), path | {source.id})
+                total.add(d, self.units(e))
+        self._output_load[key] = total
+        return total
+
+    def check_current(self) -> None:
+        outputs = {e.key: (e.source, e.output) for e in self.edges}
+        for key, (source, out) in outputs.items():
+            load = self.output_load(source, out, frozenset())
+            capacity = out.max_current_ma * self.ctx.qty[source.id]
+            if load.peak <= capacity:
+                continue
+            contributors = []
+            for e in self.edges:
+                if e.key == key:
+                    d = self.unit_draw(
+                        e.load, e.input, self.supply_voltage(e), frozenset({source.id})
+                    )
+                    contributors.append((d.peak * self.units(e), f"{self.units(e)}x {e.load.id}"))
+            contributors.sort(reverse=True)
+            top = ", ".join(f"{name} {fmt_ma(ma)}" for ma, name in contributors[:3])
+            self.ctx.error(
+                "power_current",
+                f"{source.id} '{out.name}' can supply {fmt_ma(capacity)} but its loads can draw "
+                f"{fmt_ma(load.peak)} at peak ({fmt_ma(load.typical)} typical); biggest: {top}. "
+                "Use a higher-current source or split the loads across more sources.",
+            )
+
+    def check_battery_runtime(self) -> None:
+        for pid, part in self.ctx.parts.items():
+            if part.category != Category.BATTERY:
+                continue
+            for out in part.specs.power_outputs:
+                if not out.capacity_mah:
+                    continue
+                load = self.output_load(part, out, frozenset())
+                if load.typical <= 0:
+                    continue
+                capacity = out.capacity_mah * self.ctx.qty[pid] * USABLE_BATTERY_FRACTION
+                minutes = capacity / load.typical * 60
+                if minutes < MIN_RUNTIME_MINUTES:
+                    self.ctx.warn(
+                        "battery_runtime",
+                        f"{pid} lasts only about {minutes:.0f} minutes at typical draw "
+                        f"({fmt_ma(load.typical)})",
+                    )
+
+    # ---- motor drivers --------------------------------------------------------
+
+    def check_drivers(self) -> None:
+        ctx = self.ctx
+        for s in ctx.design.signal_connections:
+            if s.interface not in DRIVEN_INTERFACES:
+                continue
+            driver, motor = ctx.parts.get(s.provider), ctx.parts.get(s.consumer)
+            if driver is None or motor is None:
+                continue
+            attrs = driver.specs.attributes
+            rated = attrs.get("max_current_per_channel_ma") or attrs.get("max_current_per_phase_ma")
+            if not isinstance(rated, (int, float)):
+                continue
+            burst = attrs.get("peak_current_per_channel_ma", rated)
+            assert isinstance(burst, (int, float))
+            typ = motor.specs.current_typical_ma or 0
+            peak = motor.specs.current_peak_ma or typ
+            if typ > rated or peak > burst:
+                ctx.error(
+                    "driver_current",
+                    f"{motor.id} draws {fmt_ma(typ)} running / {fmt_ma(peak)} stalled, more than "
+                    f"{driver.id} handles per channel ({fmt_ma(rated)}, {fmt_ma(burst)} peak)",
+                )
+            elif peak > rated:
+                ctx.warn(
+                    "driver_current",
+                    f"{motor.id} stall current {fmt_ma(peak)} exceeds {driver.id}'s continuous "
+                    f"rating {fmt_ma(rated)}; avoid stalling it",
+                )
+            no_sink = attrs.get("max_current_no_heatsink_ma")
+            if isinstance(no_sink, (int, float)) and typ > no_sink:
+                ctx.warn(
+                    "driver_current",
+                    f"{driver.id} needs a heatsink or fan to drive {motor.id} at {fmt_ma(typ)}",
+                )
+            self._check_motor_voltage(driver, motor)
+
+    def _check_motor_voltage(self, driver: Part, motor: Part) -> None:
+        if not motor.specs.power_inputs:
+            return
+        rating = motor.specs.power_inputs[0]
+        drop = driver.specs.attributes.get("voltage_drop_v", 0)
+        assert isinstance(drop, (int, float))
+        for e in self.edges:
+            if e.load.id != driver.id or not self.motor_input(driver, e.input):
+                continue
+            lo, hi = e.output.min_v - drop, e.output.max_v - drop
+            if hi > rating.max_v:
+                self.ctx.warn(
+                    "motor_voltage",
+                    f"{motor.id} is rated {fmt_v(rating.min_v, rating.max_v)} but gets up to "
+                    f"{hi:g}V through {driver.id}; it will run hot and wear faster",
+                )
+            elif lo < rating.min_v:
+                self.ctx.warn(
+                    "motor_voltage",
+                    f"{motor.id} may stall: it gets as little as {lo:g}V through {driver.id} "
+                    f"(rated {fmt_v(rating.min_v, rating.max_v)})",
+                )
+
+
+def check_power(ctx: Context) -> None:
+    checker = PowerChecker(ctx)
+    checker.resolve_edges()
+    checker.check_voltages()
+    checker.check_coverage()
+    checker.check_current()
+    checker.check_battery_runtime()
+    checker.check_drivers()

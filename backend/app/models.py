@@ -4,6 +4,7 @@ Units are fixed so the verifier never has to guess: volts (V), milliamps (mA), U
 """
 
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
@@ -15,6 +16,7 @@ class Category(StrEnum):
     SERVO_DRIVER = "servo_driver"
     REGULATOR = "regulator"
     BATTERY = "battery"
+    POWER_SUPPLY = "power_supply"  # wall adapters
     SENSOR = "sensor"
     MOTOR = "motor"
     MOTOR_DRIVER = "motor_driver"
@@ -81,6 +83,9 @@ class PowerOutput(BaseModel):
 
 class PartSpecs(BaseModel):
     power_inputs: list[PowerInput] = []
+    # True when the inputs are alternatives (a board powered by USB *or* VIN). False
+    # when every listed input is a separate rail that must be powered (logic + motor).
+    power_inputs_any_of: bool = False
     logic_level: LogicLevel = LogicLevel.NA
     current_typical_ma: float | None = Field(default=None, ge=0)
     current_peak_ma: float | None = Field(default=None, ge=0)
@@ -104,8 +109,6 @@ class Part(BaseModel):
 
 
 # ---- Design output -------------------------------------------------------------
-# A first cut so the API has a response shape. Expect these to change once the
-# agent's submit_design tool is designed.
 
 
 class Subsystem(BaseModel):
@@ -120,11 +123,41 @@ class BOMLine(BaseModel):
     reason: str  # why this part was chosen
 
 
+class PowerConnection(BaseModel):
+    """One power output feeding one power input, e.g. regulator VOUT -> servo V+."""
+
+    source: str  # part id
+    source_output: str  # name of one of the source's power_outputs
+    load: str  # part id
+    load_input: str  # name of one of the load's power_inputs
+    quantity: int | None = Field(default=None, ge=1)  # units of the load fed; None = all
+
+
+class SignalConnection(BaseModel):
+    """A part providing an interface to another, e.g. PCA9685 pwm -> servo."""
+
+    provider: str  # part id
+    consumer: str  # part id
+    interface: InterfaceType
+    quantity: int | None = Field(default=None, ge=1)  # consumer units served; None = all
+
+
+class Issue(BaseModel):
+    """A verifier finding. Errors send the design back; warnings ship with it."""
+
+    check: str  # e.g. "power_current", "logic_level"
+    severity: Literal["error", "warning"]
+    message: str
+
+
 class Design(BaseModel):
     project: str
     subsystems: list[Subsystem]
     bom_lines: list[BOMLine]
-    notes: list[str] = []  # wiring notes, warnings
+    power_connections: list[PowerConnection] = []
+    signal_connections: list[SignalConnection] = []
+    notes: list[str] = []  # wiring notes from the agent
+    warnings: list[Issue] = []  # verifier warnings (non-blocking)
     total_cost_usd: float
 
 
@@ -139,6 +172,7 @@ class RunStats(BaseModel):
     cache_read_tokens: int
     cache_write_tokens: int
     rejected_submissions: int  # submit_design calls sent back for fixes
+    verification_rounds: int  # times the verifier ran
 
 
 class DesignResult(BaseModel):

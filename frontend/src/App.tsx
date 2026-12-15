@@ -33,6 +33,7 @@ export default function App() {
   const categories = useMemo(() => [...new Set(parts.map((p) => p.category))].sort(), [parts])
   const shownParts = category === 'all' ? parts : parts.filter((p) => p.category === category)
   const design = result?.design
+  const name = (id: string) => partsById.get(id)?.name ?? id
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -126,6 +127,45 @@ export default function App() {
               </tbody>
             </table>
             <p className="total">Total: {formatUsd(design.total_cost_usd)}</p>
+            <p className="verified">
+              ✓ Passed verification: power, voltages, interfaces, logic levels, and budget
+              checked against catalog specs
+              {result.stats.rejected_submissions > 0 &&
+                ` (after ${result.stats.rejected_submissions} revision${
+                  result.stats.rejected_submissions === 1 ? '' : 's'
+                })`}
+            </p>
+            {design.warnings.length > 0 && (
+              <>
+                <h3>Warnings</h3>
+                <ul className="warnings">
+                  {design.warnings.map((w) => (
+                    <li key={w.message}>{w.message}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {(design.power_connections.length > 0 || design.signal_connections.length > 0) && (
+              <>
+                <h3>Wiring</h3>
+                <ul className="wiring">
+                  {design.power_connections.map((c) => (
+                    <li key={`p-${c.source}-${c.source_output}-${c.load}-${c.load_input}`}>
+                      <span className="tag">power</span> {name(c.source)} ({c.source_output}) →{' '}
+                      {c.quantity ? `${c.quantity}× ` : ''}
+                      {name(c.load)} ({c.load_input})
+                    </li>
+                  ))}
+                  {design.signal_connections.map((c) => (
+                    <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
+                      <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
+                      {c.quantity ? `${c.quantity}× ` : ''}
+                      {name(c.consumer)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {design.notes.length > 0 && (
               <>
                 <h3>Notes</h3>
@@ -146,8 +186,6 @@ export default function App() {
                 result.stats.output_tokens
               ).toLocaleString()}{' '}
               tokens
-              {result.stats.rejected_submissions > 0 &&
-                ` · ${result.stats.rejected_submissions} rejected submission(s) fixed`}
             </p>
           </div>
         )}

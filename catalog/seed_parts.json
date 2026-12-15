@@ -12,7 +12,7 @@
       "description": "Classic ATmega328P microcontroller board. 5V logic, 14 digital I/O (6 PWM), 6 analog inputs. Beginner friendly, huge library support, no wireless.",
       "specs": {
         "power_inputs": [
-          {"name": "VIN / barrel jack (recommended)", "min_v": 7, "max_v": 12},
+          {"name": "VIN / barrel jack", "min_v": 7, "max_v": 20},
           {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
         ],
         "logic_level": "5V",
@@ -30,7 +30,8 @@
           {"type": "uart", "count": 1},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false}
+        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -44,7 +45,7 @@
       "description": "Breadboard-friendly ATmega328P board, same capabilities as the Uno in a small footprint. 5V logic, 22 digital I/O (6 PWM), 8 analog inputs.",
       "specs": {
         "power_inputs": [
-          {"name": "VIN pin", "min_v": 7, "max_v": 12},
+          {"name": "VIN pin", "min_v": 7, "max_v": 20},
           {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
         ],
         "logic_level": "5V",
@@ -59,7 +60,8 @@
           {"type": "uart", "count": 1},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false}
+        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -73,7 +75,7 @@
       "description": "ATmega2560 board with lots of I/O: 54 digital pins (15 PWM), 16 analog inputs, 4 hardware UARTs. 5V logic. Good when a project needs many pins.",
       "specs": {
         "power_inputs": [
-          {"name": "VIN / barrel jack (recommended)", "min_v": 7, "max_v": 12},
+          {"name": "VIN / barrel jack", "min_v": 7, "max_v": 20},
           {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
         ],
         "logic_level": "5V",
@@ -91,7 +93,8 @@
           {"type": "uart", "count": 4},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "ATmega2560", "clock_mhz": 16, "flash_kb": 256, "wireless": false}
+        "attributes": {"mcu": "ATmega2560", "clock_mhz": 16, "flash_kb": 256, "wireless": false},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -120,7 +123,8 @@
           {"type": "uart", "count": 3},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "ESP32-D0WD-V3", "clock_mhz": 240, "flash_kb": 4096, "wireless": true}
+        "attributes": {"mcu": "ESP32-D0WD-V3", "clock_mhz": 240, "flash_kb": 4096, "wireless": true},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -152,7 +156,8 @@
           {"type": "uart", "count": 2},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": false}
+        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": false},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -184,7 +189,8 @@
           {"type": "uart", "count": 2},
           {"type": "usb", "count": 1}
         ],
-        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": true}
+        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": true},
+        "power_inputs_any_of": true
       }
     },
     {
@@ -318,8 +324,7 @@
       "description": "Drives up to 16 servos over I2C using only two pins from the controller. Logic and servo power are separate: VCC powers the chip, V+ carries servo power (up to 6V) through the terminal block. Works with 3.3V or 5V controllers. Chainable via address jumpers.",
       "specs": {
         "power_inputs": [
-          {"name": "VCC (logic)", "min_v": 2.3, "max_v": 5.5},
-          {"name": "V+ (servo power, terminal block)", "min_v": 4.8, "max_v": 6.0}
+          {"name": "VCC (logic)", "min_v": 2.3, "max_v": 5.5}
         ],
         "logic_level": "3.3V/5V",
         "current_typical_ma": 10,
@@ -330,7 +335,7 @@
         "interfaces_required": [
           {"type": "i2c", "count": 1}
         ],
-        "attributes": {"pwm_resolution_bits": 12, "i2c_address_default": "0x40", "chainable": true}
+        "attributes": {"pwm_resolution_bits": 12, "i2c_address_default": "0x40", "chainable": true, "servo_rail_max_v": 6.0}
       }
     },
     {
@@ -473,12 +478,44 @@
       "category": "battery",
       "price_usd": 5.0,
       "url": "https://www.samsungsdi.com/battery/cylindrical.html",
-      "description": "Single 18650 lithium-ion cell, 3.6V nominal (4.2V full, 2.5V cutoff). 2500mAh, 20A continuous. Needs a holder; usually used in pairs (2S, 7.2V) for robots. Unprotected cell: use a BMS or protected charger.",
+      "description": "Single 18650 lithium-ion cell, 3.6V nominal (4.2V full, 2.5V cutoff). 2500mAh, 20A continuous. Suits 1S builds such as a Pico on VSYS or low-voltage motors via a DRV8833; for 5V+ rails use a 2S LiPo pack. Needs a holder and a protected charger.",
       "specs": {
         "power_outputs": [
           {"name": "Cell", "min_v": 2.5, "max_v": 4.2, "nominal_v": 3.6, "max_current_ma": 20000, "capacity_mah": 2500}
         ],
         "attributes": {"chemistry": "Li-ion", "cells_series": 1, "form_factor": "18650", "weight_g": 45}
+      }
+    },
+    {
+      "id": "usb-c-5v-3a-psu",
+      "name": "USB-C Wall Power Supply 5.1V 3A",
+      "manufacturer": "Generic",
+      "mpn": "USB-C-5V3A",
+      "category": "power_supply",
+      "price_usd": 9.0,
+      "url": "https://www.amazon.com/s?k=usb-c+power+supply+5.1V+3A",
+      "description": "Wall adapter with a USB-C plug, 5.1V at up to 3A. Powers a Raspberry Pi, a microcontroller board over USB, or a 5V rail via a USB-C breakout. A Raspberry Pi 5 runs on it but limits USB peripheral current (the official supply is 5A).",
+      "specs": {
+        "power_outputs": [
+          {"name": "USB-C 5V", "min_v": 5.0, "max_v": 5.25, "nominal_v": 5.1, "max_current_ma": 3000}
+        ],
+        "attributes": {"connector": "USB-C"}
+      }
+    },
+    {
+      "id": "wall-adapter-12v-2a",
+      "name": "12V 2A DC Wall Adapter (5.5x2.1mm barrel)",
+      "manufacturer": "Generic",
+      "mpn": "12V2A-5521",
+      "category": "power_supply",
+      "price_usd": 9.0,
+      "url": "https://www.amazon.com/s?k=12V+2A+power+adapter+5.5x2.1mm",
+      "description": "Regulated 12V wall adapter with a center-positive 5.5x2.1mm barrel plug, up to 2A. Fits an Arduino barrel jack (7-12V) and can feed motor drivers, stepper drivers, or a buck regulator for 5V. Use a barrel-jack-to-terminal adapter for screw terminals.",
+      "specs": {
+        "power_outputs": [
+          {"name": "Barrel 12V", "min_v": 11.5, "max_v": 12.5, "nominal_v": 12.0, "max_current_ma": 2000}
+        ],
+        "attributes": {"connector": "5.5x2.1mm barrel"}
       }
     },
     {
@@ -753,8 +790,7 @@
       "description": "Old but common dual H-bridge for two DC motors (or one bipolar stepper), up to 2A per channel. Inefficient: drops about 2V, so a 6V motor on a 6V supply only sees about 4V. 5V logic inputs (3.3V usually works). Onboard 5V regulator is usable with motor supply up to 12V.",
       "specs": {
         "power_inputs": [
-          {"name": "Motor supply (+12V terminal)", "min_v": 5, "max_v": 35},
-          {"name": "Logic (5V terminal)", "min_v": 4.5, "max_v": 7}
+          {"name": "Motor supply (+12V terminal)", "min_v": 7, "max_v": 35}
         ],
         "logic_level": "5V",
         "current_typical_ma": 36,
@@ -910,19 +946,6 @@
       "description": "Mates with the XT60 plug on most LiPo packs so the battery can feed a regulator or motor driver. Rated around 30A continuous.",
       "specs": {
         "attributes": {"rated_current_a": 30, "wire_gauge_awg": 12}
-      }
-    },
-    {
-      "id": "2x18650-battery-holder",
-      "name": "2x 18650 Battery Holder (series, with leads)",
-      "manufacturer": "Generic",
-      "mpn": "2x18650-holder",
-      "category": "connector",
-      "price_usd": 2.0,
-      "url": "https://www.amazon.com/s?k=2x18650+battery+holder+series",
-      "description": "Holds two 18650 cells in series for a 7.2V nominal (8.4V full) pack. No protection circuit: pair with protected cells or a 2S BMS.",
-      "specs": {
-        "attributes": {"cells": 2, "configuration": "series"}
       }
     }
   ]

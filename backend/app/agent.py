@@ -4,8 +4,8 @@ Each iteration sends the conversation so far to the model. When the model asks f
 tools, we run them against the catalog and send the results back. The run ends when
 submit_design is accepted, or fails when it hits the iteration cap.
 
-Phase 2 adds the verifier: an accepted submission gets checked, and failures go
-back to the model the same way tool errors do.
+submit_design runs the verifier (app.verify); its errors go back to the model as a
+tool error, so the model revises and resubmits inside the same loop.
 """
 
 import logging
@@ -17,6 +17,7 @@ from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult, RunStats
 from app.tools import SUBMIT_DESIGN, TOOLS, execute_tool
+from app.verify import infer_budget
 
 log = logging.getLogger(__name__)
 
@@ -28,15 +29,20 @@ Work in this order:
 1. Break the project into subsystems (for example: control, power, actuation, sensing).
 2. For each subsystem, search the catalog for candidates and pick parts. You may only use \
 parts returned by the catalog tools; never invent parts or ids.
-3. Check that the parts work together before submitting: every part's supply voltage is \
-covered by a battery or regulator output that can deliver the peak current; 5V-only signals \
-going into a 3.3V controller need a level shifter or divider; the controller (or a driver \
-board) has enough PWM, GPIO, I2C, and other interfaces for everything attached; motors and \
-servos are driven through a suitable driver, not straight from logic pins.
+3. Plan the wiring. Power: every power input is fed by a battery, wall supply, regulator, \
+or board power pin whose voltage fits the input and whose current covers the PEAK draw of \
+everything it feeds (servos and motors stall at several times their running current). \
+Signals: every interface a part requires comes from a part that provides it, without \
+exceeding its count; 5V-only and 3.3V-only parts can't share signals without a level \
+shifter; servos and motors run through driver boards, not straight from logic pins.
 4. Respect the budget if one is given. Prefer cheaper parts when they meet the need.
-5. Call submit_design once with subsystems, BOM lines, and notes. Notes should cover power \
-routing, level shifting, and anything the builder must source outside the catalog (wire, \
-fasteners, chassis, charger).
+5. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
+and notes. Use the exact power input/output names from the catalog. Notes cover anything \
+the builder must source outside the catalog (wire, fasteners, chassis, charger) and \
+assembly tips.
+
+A verifier checks the submission against catalog specs. If it reports errors, fix every \
+one (swap parts, add parts, rewire) and resubmit the complete design.
 
 Be efficient: search with categories and short keywords, and call several tools at once when \
 the calls are independent."""
@@ -65,10 +71,10 @@ def default_client() -> LLMClient:
     return cast(LLMClient, anthropic.Anthropic(api_key=settings.anthropic_api_key or None))
 
 
-def _user_prompt(request: DesignRequest) -> str:
+def _user_prompt(request: DesignRequest, budget_usd: float | None) -> str:
     prompt = f"Project: {request.prompt}"
-    if request.budget_usd is not None:
-        prompt += f"\nBudget: ${request.budget_usd:.2f} total"
+    if budget_usd is not None:
+        prompt += f"\nBudget: ${budget_usd:.2f} total"
     return prompt
 
 
@@ -77,7 +83,8 @@ def run_design(
 ) -> DesignResult:
     client = client or default_client()
     model = settings.anthropic_model
-    messages: list[dict[str, Any]] = [{"role": "user", "content": _user_prompt(request)}]
+    budget = request.budget_usd or infer_budget(request.prompt)
+    messages: list[dict[str, Any]] = [{"role": "user", "content": _user_prompt(request, budget)}]
     stats = RunStats(
         model=model,
         iterations=0,
@@ -87,6 +94,7 @@ def run_design(
         cache_read_tokens=0,
         cache_write_tokens=0,
         rejected_submissions=0,
+        verification_rounds=0,
     )
 
     for _ in range(settings.agent_max_iterations):
@@ -123,7 +131,10 @@ def run_design(
         accepted = None
         for block in tool_uses:
             stats.tool_calls += 1
-            outcome = execute_tool(block.name, block.input, catalog, project=request.prompt)
+            outcome = execute_tool(
+                block.name, block.input, catalog, project=request.prompt, budget_usd=budget
+            )
+            stats.verification_rounds += outcome.verified
             log.info("tool %s(%s) -> error=%s", block.name, block.input, outcome.is_error)
             if block.name == SUBMIT_DESIGN:
                 if outcome.design is not None:

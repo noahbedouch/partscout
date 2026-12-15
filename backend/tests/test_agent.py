@@ -5,6 +5,7 @@ from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest
 from app.tools import SEARCH_PARTS, SUBMIT_DESIGN
+from tests.designs import quadruped
 from tests.fakes import FakeClient, FakeResponse, text, tool_call
 from tests.test_tools import valid_submission
 
@@ -24,8 +25,12 @@ def test_search_then_submit(catalog: Catalog) -> None:
 
     assert [line.part_id for line in result.design.bom_lines] == [
         "raspberry-pi-pico",
+        "adafruit-drv8833",
         "adafruit-tt-motor-200rpm",
+        "samsung-18650-25r",
     ]
+    assert result.stats.verification_rounds == 1
+    assert result.design.warnings  # the 18650 sag warnings ride along
     assert result.stats.iterations == 2
     assert result.stats.tool_calls == 2
     assert result.stats.input_tokens == 200
@@ -51,9 +56,30 @@ def test_rejected_submission_is_sent_back_for_a_fix(catalog: Catalog) -> None:
     result = run_design(REQUEST, catalog, client)
 
     assert result.stats.rejected_submissions == 1
+    assert result.stats.verification_rounds == 1  # structural rejection skips the verifier
     feedback = client.messages.calls[1]["messages"][-1]["content"][0]
     assert feedback["is_error"]
     assert "invented-board" in feedback["content"]
+
+
+def test_verification_failure_is_revised_in_the_loop(catalog: Catalog) -> None:
+    request = DesignRequest(prompt="a quadruped robot that walks, under $250")
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=1), "call_1")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_2")]),
+        ]
+    )
+    result = run_design(request, catalog, client)
+
+    assert result.stats.verification_rounds == 2
+    assert result.stats.rejected_submissions == 1
+    first, second = client.messages.calls
+    assert "Budget: $250.00" in first["messages"][0]["content"]  # inferred from the prompt
+    feedback = second["messages"][-1]["content"][0]
+    assert feedback["is_error"]
+    assert "[power_current]" in feedback["content"]
+    assert "pololu-d36v50f5" in feedback["content"]
 
 
 def test_parallel_tool_calls_return_in_one_message(catalog: Catalog) -> None:
