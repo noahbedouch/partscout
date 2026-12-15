@@ -1,0 +1,184 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { api, ApiError, type Design, type Part } from './api'
+
+const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
+
+function formatUsd(n: number): string {
+  return `$${n.toFixed(2)}`
+}
+
+function powerSummary(part: Part): string {
+  const input = part.specs.power_inputs[0]
+  if (!input) return '—'
+  return input.min_v === input.max_v ? `${input.min_v}V` : `${input.min_v}–${input.max_v}V`
+}
+
+export default function App() {
+  const [prompt, setPrompt] = useState('')
+  const [design, setDesign] = useState<Design | null>(null)
+  const [designError, setDesignError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const [parts, setParts] = useState<Part[]>([])
+  const [partsError, setPartsError] = useState<string | null>(null)
+  const [category, setCategory] = useState('all')
+
+  useEffect(() => {
+    api.listParts().then(setParts, (err: unknown) => {
+      setPartsError(err instanceof Error ? err.message : String(err))
+    })
+  }, [])
+
+  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
+  const categories = useMemo(() => [...new Set(parts.map((p) => p.category))].sort(), [parts])
+  const shownParts = category === 'all' ? parts : parts.filter((p) => p.category === category)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setSubmitting(true)
+    setDesign(null)
+    setDesignError(null)
+    try {
+      setDesign(await api.createDesign(prompt))
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 501) {
+        setDesignError('The design agent is not built yet. That is the next step!')
+      } else {
+        setDesignError(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <main className="page">
+      <header className="header">
+        <img src="/icon.svg" alt="" width={40} height={40} />
+        <div>
+          <h1>PartScout</h1>
+          <p className="tagline">Describe a hardware project. Get a parts list you can trust.</p>
+        </div>
+      </header>
+
+      <section className="card">
+        <form onSubmit={onSubmit}>
+          <label htmlFor="prompt">What are you building?</label>
+          <textarea
+            id="prompt"
+            rows={4}
+            placeholder={EXAMPLE}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+          />
+          <div className="actions">
+            <button type="submit" disabled={submitting || prompt.trim().length < 10}>
+              {submitting ? 'Designing…' : 'Design it'}
+            </button>
+            {!prompt && (
+              <button type="button" className="link" onClick={() => setPrompt(EXAMPLE)}>
+                Use example
+              </button>
+            )}
+          </div>
+        </form>
+        {designError && <p className="notice">{designError}</p>}
+        {design && (
+          <div className="design">
+            <h2>Parts list</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>Qty</th>
+                  <th>Subsystem</th>
+                  <th>Why</th>
+                  <th className="num">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {design.bom_lines.map((line) => {
+                  const part = partsById.get(line.part_id)
+                  return (
+                    <tr key={line.part_id}>
+                      <td>
+                        {part ? (
+                          <a href={part.url} target="_blank" rel="noreferrer">
+                            {part.name}
+                          </a>
+                        ) : (
+                          line.part_id
+                        )}
+                      </td>
+                      <td>{line.quantity}</td>
+                      <td>{line.subsystem}</td>
+                      <td>{line.reason}</td>
+                      <td className="num">
+                        {part ? formatUsd(part.price_usd * line.quantity) : '—'}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <p className="total">Total: {formatUsd(design.total_cost_usd)}</p>
+            {design.notes.length > 0 && (
+              <ul className="notes">
+                {design.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="catalog-head">
+          <h2>Catalog ({shownParts.length} parts)</h2>
+          <select
+            aria-label="Filter by category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="all">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        {partsError && <p className="notice">Could not load the catalog: {partsError}</p>}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Part</th>
+                <th>Category</th>
+                <th>Power</th>
+                <th>Logic</th>
+                <th className="num">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shownParts.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <a href={p.url} target="_blank" rel="noreferrer" title={p.description}>
+                      {p.name}
+                    </a>
+                  </td>
+                  <td>{p.category}</td>
+                  <td>{powerSummary(p)}</td>
+                  <td>{p.specs.logic_level}</td>
+                  <td className="num">{formatUsd(p.price_usd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  )
+}

@@ -1,0 +1,81 @@
+// Types mirror backend/app/models.py. Keep them in sync by hand for now.
+
+export interface Interface {
+  type: string
+  count: number
+}
+
+export interface PowerInput {
+  name: string
+  min_v: number
+  max_v: number
+}
+
+export interface Part {
+  id: string
+  name: string
+  manufacturer: string
+  mpn: string
+  category: string
+  price_usd: number
+  url: string
+  description: string
+  specs: {
+    power_inputs: PowerInput[]
+    logic_level: string
+    current_typical_ma: number | null
+    current_peak_ma: number | null
+    interfaces_provided: Interface[]
+    interfaces_required: Interface[]
+  }
+}
+
+export interface BOMLine {
+  part_id: string
+  quantity: number
+  subsystem: string
+  reason: string
+}
+
+export interface Design {
+  project: string
+  subsystems: { name: string; purpose: string }[]
+  bom_lines: BOMLine[]
+  notes: string[]
+  total_cost_usd: number
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`/api${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  })
+  if (!resp.ok) {
+    let detail = resp.statusText
+    try {
+      const body: unknown = await resp.json()
+      if (body && typeof body === 'object' && 'detail' in body) {
+        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+      }
+    } catch {
+      // response had no JSON body; keep statusText
+    }
+    throw new ApiError(resp.status, detail)
+  }
+  return (await resp.json()) as T
+}
+
+export const api = {
+  listParts: () => request<Part[]>('/parts'),
+  createDesign: (prompt: string) =>
+    request<Design>('/designs', { method: 'POST', body: JSON.stringify({ prompt }) }),
+}

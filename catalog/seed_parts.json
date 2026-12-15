@@ -1,0 +1,929 @@
+{
+  "_note": "Hand-entered starter catalog. Units: volts, milliamps, USD. Prices are approximate list prices at time of entry; specs come from manufacturer pages and datasheets and should be spot-checked. Phase 3 replaces this with distributor data.",
+  "parts": [
+    {
+      "id": "arduino-uno-r3",
+      "name": "Arduino Uno Rev3",
+      "manufacturer": "Arduino",
+      "mpn": "A000066",
+      "category": "microcontroller",
+      "price_usd": 27.6,
+      "url": "https://store.arduino.cc/products/arduino-uno-rev3",
+      "description": "Classic ATmega328P microcontroller board. 5V logic, 14 digital I/O (6 PWM), 6 analog inputs. Beginner friendly, huge library support, no wireless.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN / barrel jack (recommended)", "min_v": 7, "max_v": 12},
+          {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "5V",
+        "current_typical_ma": 50,
+        "current_peak_ma": 200,
+        "power_outputs": [
+          {"name": "3.3V pin", "min_v": 3.3, "max_v": 3.3, "max_current_ma": 50}
+        ],
+        "interfaces_provided": [
+          {"type": "gpio", "count": 20},
+          {"type": "pwm", "count": 6},
+          {"type": "adc", "count": 6},
+          {"type": "i2c", "count": 1},
+          {"type": "spi", "count": 1},
+          {"type": "uart", "count": 1},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false}
+      }
+    },
+    {
+      "id": "arduino-nano",
+      "name": "Arduino Nano",
+      "manufacturer": "Arduino",
+      "mpn": "A000005",
+      "category": "microcontroller",
+      "price_usd": 24.9,
+      "url": "https://store.arduino.cc/products/arduino-nano",
+      "description": "Breadboard-friendly ATmega328P board, same capabilities as the Uno in a small footprint. 5V logic, 22 digital I/O (6 PWM), 8 analog inputs.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN pin", "min_v": 7, "max_v": 12},
+          {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "5V",
+        "current_typical_ma": 20,
+        "current_peak_ma": 150,
+        "interfaces_provided": [
+          {"type": "gpio", "count": 22},
+          {"type": "pwm", "count": 6},
+          {"type": "adc", "count": 8},
+          {"type": "i2c", "count": 1},
+          {"type": "spi", "count": 1},
+          {"type": "uart", "count": 1},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "ATmega328P", "clock_mhz": 16, "flash_kb": 32, "wireless": false}
+      }
+    },
+    {
+      "id": "arduino-mega-2560",
+      "name": "Arduino Mega 2560 Rev3",
+      "manufacturer": "Arduino",
+      "mpn": "A000067",
+      "category": "microcontroller",
+      "price_usd": 48.4,
+      "url": "https://store.arduino.cc/products/arduino-mega-2560-rev3",
+      "description": "ATmega2560 board with lots of I/O: 54 digital pins (15 PWM), 16 analog inputs, 4 hardware UARTs. 5V logic. Good when a project needs many pins.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN / barrel jack (recommended)", "min_v": 7, "max_v": 12},
+          {"name": "USB / 5V pin (regulated)", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "5V",
+        "current_typical_ma": 70,
+        "current_peak_ma": 250,
+        "power_outputs": [
+          {"name": "3.3V pin", "min_v": 3.3, "max_v": 3.3, "max_current_ma": 50}
+        ],
+        "interfaces_provided": [
+          {"type": "gpio", "count": 54},
+          {"type": "pwm", "count": 15},
+          {"type": "adc", "count": 16},
+          {"type": "i2c", "count": 1},
+          {"type": "spi", "count": 1},
+          {"type": "uart", "count": 4},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "ATmega2560", "clock_mhz": 16, "flash_kb": 256, "wireless": false}
+      }
+    },
+    {
+      "id": "esp32-devkitc-v4",
+      "name": "ESP32-DevKitC V4 (ESP32-WROOM-32E)",
+      "manufacturer": "Espressif",
+      "mpn": "ESP32-DEVKITC-32E",
+      "category": "microcontroller",
+      "price_usd": 10.0,
+      "url": "https://www.espressif.com/en/products/devkits/esp32-devkitc",
+      "description": "Dual-core 240 MHz microcontroller with Wi-Fi and Bluetooth. 3.3V logic (pins are NOT 5V tolerant). 16 LEDC PWM channels, many ADC pins. Wi-Fi transmit bursts draw a lot of current.",
+      "specs": {
+        "power_inputs": [
+          {"name": "USB / 5V pin", "min_v": 4.75, "max_v": 5.25},
+          {"name": "3V3 pin (bypasses regulator)", "min_v": 3.0, "max_v": 3.6}
+        ],
+        "logic_level": "3.3V",
+        "current_typical_ma": 80,
+        "current_peak_ma": 500,
+        "interfaces_provided": [
+          {"type": "gpio", "count": 25},
+          {"type": "pwm", "count": 16},
+          {"type": "adc", "count": 15},
+          {"type": "i2c", "count": 2},
+          {"type": "spi", "count": 2},
+          {"type": "uart", "count": 3},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "ESP32-D0WD-V3", "clock_mhz": 240, "flash_kb": 4096, "wireless": true}
+      }
+    },
+    {
+      "id": "raspberry-pi-pico",
+      "name": "Raspberry Pi Pico",
+      "manufacturer": "Raspberry Pi Ltd",
+      "mpn": "SC0915",
+      "category": "microcontroller",
+      "price_usd": 4.0,
+      "url": "https://www.raspberrypi.com/products/raspberry-pi-pico/",
+      "description": "RP2040 dual-core microcontroller board. 3.3V logic, 26 GPIO, 16 PWM channels, 3 ADC inputs, PIO for custom protocols. Very cheap, wide input voltage on VSYS.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VSYS pin", "min_v": 1.8, "max_v": 5.5},
+          {"name": "USB (VBUS)", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "3.3V",
+        "current_typical_ma": 25,
+        "current_peak_ma": 100,
+        "power_outputs": [
+          {"name": "3V3(OUT) pin", "min_v": 3.3, "max_v": 3.3, "max_current_ma": 300}
+        ],
+        "interfaces_provided": [
+          {"type": "gpio", "count": 26},
+          {"type": "pwm", "count": 16},
+          {"type": "adc", "count": 3},
+          {"type": "i2c", "count": 2},
+          {"type": "spi", "count": 2},
+          {"type": "uart", "count": 2},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": false}
+      }
+    },
+    {
+      "id": "raspberry-pi-pico-w",
+      "name": "Raspberry Pi Pico W",
+      "manufacturer": "Raspberry Pi Ltd",
+      "mpn": "SC0918",
+      "category": "microcontroller",
+      "price_usd": 6.0,
+      "url": "https://www.raspberrypi.com/products/raspberry-pi-pico/",
+      "description": "Raspberry Pi Pico with 2.4 GHz Wi-Fi and Bluetooth (Infineon CYW43439). 3.3V logic, 26 GPIO, 16 PWM channels. Same footprint as the Pico.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VSYS pin", "min_v": 1.8, "max_v": 5.5},
+          {"name": "USB (VBUS)", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "3.3V",
+        "current_typical_ma": 45,
+        "current_peak_ma": 300,
+        "power_outputs": [
+          {"name": "3V3(OUT) pin", "min_v": 3.3, "max_v": 3.3, "max_current_ma": 300}
+        ],
+        "interfaces_provided": [
+          {"type": "gpio", "count": 26},
+          {"type": "pwm", "count": 16},
+          {"type": "adc", "count": 3},
+          {"type": "i2c", "count": 2},
+          {"type": "spi", "count": 2},
+          {"type": "uart", "count": 2},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"mcu": "RP2040", "clock_mhz": 133, "flash_kb": 2048, "wireless": true}
+      }
+    },
+    {
+      "id": "raspberry-pi-5-4gb",
+      "name": "Raspberry Pi 5 (4GB)",
+      "manufacturer": "Raspberry Pi Ltd",
+      "mpn": "SC1111",
+      "category": "sbc",
+      "price_usd": 60.0,
+      "url": "https://www.raspberrypi.com/products/raspberry-pi-5/",
+      "description": "Quad-core Arm Cortex-A76 single-board computer running Linux. Good for computer vision, ROS, and heavier processing. 40-pin header with 3.3V logic. Needs a solid 5V supply (official PSU is 5V 5A); needs an active cooler under load.",
+      "specs": {
+        "power_inputs": [
+          {"name": "USB-C", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "3.3V",
+        "current_typical_ma": 800,
+        "current_peak_ma": 3000,
+        "interfaces_provided": [
+          {"type": "gpio", "count": 28},
+          {"type": "pwm", "count": 4},
+          {"type": "i2c", "count": 1},
+          {"type": "spi", "count": 1},
+          {"type": "uart", "count": 1},
+          {"type": "usb", "count": 4}
+        ],
+        "attributes": {"cpu": "BCM2712", "ram_gb": 4, "camera_ports": 2, "wireless": true, "runs_linux": true}
+      }
+    },
+    {
+      "id": "raspberry-pi-zero-2-w",
+      "name": "Raspberry Pi Zero 2 W",
+      "manufacturer": "Raspberry Pi Ltd",
+      "mpn": "SC0510",
+      "category": "sbc",
+      "price_usd": 15.0,
+      "url": "https://www.raspberrypi.com/products/raspberry-pi-zero-2-w/",
+      "description": "Tiny quad-core Linux computer with Wi-Fi and Bluetooth, 512MB RAM. 40-pin header (unpopulated) with 3.3V logic, one camera connector. Good for small robots that need Linux.",
+      "specs": {
+        "power_inputs": [
+          {"name": "micro-USB / 5V pin", "min_v": 4.75, "max_v": 5.25}
+        ],
+        "logic_level": "3.3V",
+        "current_typical_ma": 300,
+        "current_peak_ma": 1000,
+        "interfaces_provided": [
+          {"type": "gpio", "count": 28},
+          {"type": "pwm", "count": 2},
+          {"type": "i2c", "count": 1},
+          {"type": "spi", "count": 1},
+          {"type": "uart", "count": 1},
+          {"type": "usb", "count": 1}
+        ],
+        "attributes": {"cpu": "RP3A0", "ram_gb": 0.5, "camera_ports": 1, "wireless": true, "runs_linux": true}
+      }
+    },
+    {
+      "id": "towerpro-sg90",
+      "name": "TowerPro SG90 Micro Servo",
+      "manufacturer": "TowerPro",
+      "mpn": "SG90",
+      "category": "servo",
+      "price_usd": 3.0,
+      "url": "https://www.towerpro.com.tw/product/sg90-7/",
+      "description": "9g plastic-gear micro servo, 180 degree range. 1.8 kg-cm torque at 4.8V. Cheap and light; fine for small arms and light legs, weak for walking robots that carry a battery.",
+      "specs": {
+        "power_inputs": [
+          {"name": "V+", "min_v": 4.8, "max_v": 6.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 150,
+        "current_peak_ma": 650,
+        "interfaces_required": [
+          {"type": "pwm", "count": 1}
+        ],
+        "attributes": {"torque_kg_cm": 1.8, "weight_g": 9, "gears": "plastic", "rotation_deg": 180, "stall_current_ma": 650}
+      }
+    },
+    {
+      "id": "towerpro-mg90s",
+      "name": "TowerPro MG90S Metal Gear Micro Servo",
+      "manufacturer": "TowerPro",
+      "mpn": "MG90S",
+      "category": "servo",
+      "price_usd": 5.0,
+      "url": "https://www.towerpro.com.tw/product/mg90s-3/",
+      "description": "Metal-gear micro servo, same size as the SG90 but sturdier. About 2.0 kg-cm torque at 4.8V. A common choice for small quadruped and hexapod legs.",
+      "specs": {
+        "power_inputs": [
+          {"name": "V+", "min_v": 4.8, "max_v": 6.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 200,
+        "current_peak_ma": 700,
+        "interfaces_required": [
+          {"type": "pwm", "count": 1}
+        ],
+        "attributes": {"torque_kg_cm": 2.0, "weight_g": 13.4, "gears": "metal", "rotation_deg": 180, "stall_current_ma": 700}
+      }
+    },
+    {
+      "id": "towerpro-mg996r",
+      "name": "TowerPro MG996R High-Torque Servo",
+      "manufacturer": "TowerPro",
+      "mpn": "MG996R",
+      "category": "servo",
+      "price_usd": 10.0,
+      "url": "https://www.towerpro.com.tw/product/mg995-robot-servo-180-rotation/",
+      "description": "Standard-size metal-gear servo with about 9.4 kg-cm torque at 4.8V (11 kg-cm at 6V). Stall current up to 2.5A, so several of them need a beefy power supply.",
+      "specs": {
+        "power_inputs": [
+          {"name": "V+", "min_v": 4.8, "max_v": 7.2}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 500,
+        "current_peak_ma": 2500,
+        "interfaces_required": [
+          {"type": "pwm", "count": 1}
+        ],
+        "attributes": {"torque_kg_cm": 9.4, "weight_g": 55, "gears": "metal", "rotation_deg": 180, "stall_current_ma": 2500}
+      }
+    },
+    {
+      "id": "adafruit-pca9685",
+      "name": "Adafruit 16-Channel 12-bit PWM/Servo Driver (PCA9685)",
+      "manufacturer": "Adafruit",
+      "mpn": "815",
+      "category": "servo_driver",
+      "price_usd": 14.95,
+      "url": "https://www.adafruit.com/product/815",
+      "description": "Drives up to 16 servos over I2C using only two pins from the controller. Logic and servo power are separate: VCC powers the chip, V+ carries servo power (up to 6V) through the terminal block. Works with 3.3V or 5V controllers. Chainable via address jumpers.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VCC (logic)", "min_v": 2.3, "max_v": 5.5},
+          {"name": "V+ (servo power, terminal block)", "min_v": 4.8, "max_v": 6.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 10,
+        "current_peak_ma": 10,
+        "interfaces_provided": [
+          {"type": "pwm", "count": 16}
+        ],
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"pwm_resolution_bits": 12, "i2c_address_default": "0x40", "chainable": true}
+      }
+    },
+    {
+      "id": "pololu-d24v22f5",
+      "name": "Pololu 5V 2.5A Step-Down Voltage Regulator D24V22F5",
+      "manufacturer": "Pololu",
+      "mpn": "2858",
+      "category": "regulator",
+      "price_usd": 10.95,
+      "url": "https://www.pololu.com/product/2858",
+      "description": "Small, efficient buck (step-down) regulator. Takes up to 36V in and puts out a fixed 5V at up to about 2.5A. Good for powering a microcontroller and sensors from a 2S or 3S battery.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 5.3, "max_v": 36}
+        ],
+        "current_typical_ma": 1,
+        "power_outputs": [
+          {"name": "VOUT", "min_v": 5.0, "max_v": 5.0, "max_current_ma": 2500}
+        ],
+        "attributes": {"topology": "buck", "efficiency_pct": 90}
+      }
+    },
+    {
+      "id": "pololu-d36v50f5",
+      "name": "Pololu 5V 5.5A Step-Down Voltage Regulator D36V50F5",
+      "manufacturer": "Pololu",
+      "mpn": "4091",
+      "category": "regulator",
+      "price_usd": 24.95,
+      "url": "https://www.pololu.com/product/4091",
+      "description": "High-current buck regulator: up to 50V in, fixed 5V out at around 5.5A. Suited to powering many servos or a Raspberry Pi plus peripherals from a battery.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 5.5, "max_v": 50}
+        ],
+        "current_typical_ma": 2,
+        "power_outputs": [
+          {"name": "VOUT", "min_v": 5.0, "max_v": 5.0, "max_current_ma": 5500}
+        ],
+        "attributes": {"topology": "buck", "efficiency_pct": 90}
+      }
+    },
+    {
+      "id": "adafruit-ubec-5v-3a",
+      "name": "Adafruit UBEC DC/DC Step-Down Converter 5V 3A",
+      "manufacturer": "Adafruit",
+      "mpn": "1385",
+      "category": "regulator",
+      "price_usd": 9.95,
+      "url": "https://www.adafruit.com/product/1385",
+      "description": "Hobby-style UBEC buck converter: 6-23V in, 5V out at 3A continuous. Common for powering servos from a LiPo pack. Comes with servo-style output plug.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 6, "max_v": 23}
+        ],
+        "current_typical_ma": 5,
+        "power_outputs": [
+          {"name": "VOUT", "min_v": 5.0, "max_v": 5.0, "max_current_ma": 3000}
+        ],
+        "attributes": {"topology": "buck"}
+      }
+    },
+    {
+      "id": "lm2596-buck-module",
+      "name": "LM2596 Adjustable Buck Converter Module",
+      "manufacturer": "Generic (Texas Instruments LM2596)",
+      "mpn": "LM2596S-ADJ module",
+      "category": "regulator",
+      "price_usd": 3.0,
+      "url": "https://www.ti.com/product/LM2596",
+      "description": "Cheap adjustable step-down module set with a trim pot: 4.5-40V in, 1.25-37V out. Chip is rated 3A but these modules run hot above about 2A continuous. Output must be set with a multimeter before connecting anything.",
+      "specs": {
+        "power_inputs": [
+          {"name": "IN+", "min_v": 4.5, "max_v": 40}
+        ],
+        "current_typical_ma": 5,
+        "power_outputs": [
+          {"name": "OUT+ (adjustable)", "min_v": 1.25, "max_v": 37, "max_current_ma": 2000}
+        ],
+        "attributes": {"topology": "buck", "adjustable": true, "dropout_v": 1.5}
+      }
+    },
+    {
+      "id": "ams1117-3v3-module",
+      "name": "AMS1117-3.3 LDO Regulator Module",
+      "manufacturer": "Generic (Advanced Monolithic Systems AMS1117)",
+      "mpn": "AMS1117-3.3 module",
+      "category": "regulator",
+      "price_usd": 1.0,
+      "url": "http://www.advanced-monolithic.com/pdf/ds1117.pdf",
+      "description": "Linear (LDO) regulator that turns 4.5-12V into 3.3V at up to about 800mA. Simple but wastes the voltage difference as heat, so keep input near 5V and current low.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 4.5, "max_v": 12}
+        ],
+        "current_typical_ma": 5,
+        "power_outputs": [
+          {"name": "VOUT", "min_v": 3.3, "max_v": 3.3, "max_current_ma": 800}
+        ],
+        "attributes": {"topology": "linear", "dropout_v": 1.1}
+      }
+    },
+    {
+      "id": "lipo-2s-2200-25c",
+      "name": "2S LiPo Battery 7.4V 2200mAh 25C",
+      "manufacturer": "Generic",
+      "mpn": "2S-2200-25C",
+      "category": "battery",
+      "price_usd": 20.0,
+      "url": "https://www.amazon.com/s?k=2S+LiPo+2200mAh+25C",
+      "description": "Two-cell lithium polymer pack, 7.4V nominal (8.4V full, about 6.4V empty). 2200mAh, 25C (55A continuous). XT60 connector. Needs a balance charger and a low-voltage cutoff. Must be regulated down for 5V electronics.",
+      "specs": {
+        "power_outputs": [
+          {"name": "Pack", "min_v": 6.4, "max_v": 8.4, "nominal_v": 7.4, "max_current_ma": 55000, "capacity_mah": 2200}
+        ],
+        "attributes": {"chemistry": "LiPo", "cells_series": 2, "c_rating": 25, "connector": "XT60", "weight_g": 120}
+      }
+    },
+    {
+      "id": "lipo-3s-2200-30c",
+      "name": "3S LiPo Battery 11.1V 2200mAh 30C",
+      "manufacturer": "Generic",
+      "mpn": "3S-2200-30C",
+      "category": "battery",
+      "price_usd": 25.0,
+      "url": "https://www.amazon.com/s?k=3S+LiPo+2200mAh+30C",
+      "description": "Three-cell lithium polymer pack, 11.1V nominal (12.6V full, about 9.6V empty). 2200mAh, 30C (66A continuous). XT60 connector. Good for 12V motors; needs regulation for 5V logic and servos.",
+      "specs": {
+        "power_outputs": [
+          {"name": "Pack", "min_v": 9.6, "max_v": 12.6, "nominal_v": 11.1, "max_current_ma": 66000, "capacity_mah": 2200}
+        ],
+        "attributes": {"chemistry": "LiPo", "cells_series": 3, "c_rating": 30, "connector": "XT60", "weight_g": 180}
+      }
+    },
+    {
+      "id": "samsung-18650-25r",
+      "name": "Samsung 25R 18650 Li-ion Cell 2500mAh",
+      "manufacturer": "Samsung SDI",
+      "mpn": "INR18650-25R",
+      "category": "battery",
+      "price_usd": 5.0,
+      "url": "https://www.samsungsdi.com/battery/cylindrical.html",
+      "description": "Single 18650 lithium-ion cell, 3.6V nominal (4.2V full, 2.5V cutoff). 2500mAh, 20A continuous. Needs a holder; usually used in pairs (2S, 7.2V) for robots. Unprotected cell: use a BMS or protected charger.",
+      "specs": {
+        "power_outputs": [
+          {"name": "Cell", "min_v": 2.5, "max_v": 4.2, "nominal_v": 3.6, "max_current_ma": 20000, "capacity_mah": 2500}
+        ],
+        "attributes": {"chemistry": "Li-ion", "cells_series": 1, "form_factor": "18650", "weight_g": 45}
+      }
+    },
+    {
+      "id": "hc-sr04",
+      "name": "HC-SR04 Ultrasonic Distance Sensor",
+      "manufacturer": "Generic",
+      "mpn": "HC-SR04",
+      "category": "sensor",
+      "price_usd": 4.0,
+      "url": "https://www.sparkfun.com/products/15569",
+      "description": "Ultrasonic distance sensor, 2-400 cm, 15 degree cone. 5V only. The ECHO pin outputs 5V, so a 3.3V controller (ESP32, Pico, Raspberry Pi) needs a voltage divider or level shifter on ECHO. Uses two GPIO pins (TRIG, ECHO).",
+      "specs": {
+        "power_inputs": [
+          {"name": "VCC", "min_v": 4.5, "max_v": 5.5}
+        ],
+        "logic_level": "5V",
+        "current_typical_ma": 15,
+        "current_peak_ma": 15,
+        "interfaces_required": [
+          {"type": "gpio", "count": 2}
+        ],
+        "attributes": {"measures": "distance", "range_min_cm": 2, "range_max_cm": 400, "beam_angle_deg": 15}
+      }
+    },
+    {
+      "id": "adafruit-vl53l0x",
+      "name": "Adafruit VL53L0X Time of Flight Distance Sensor",
+      "manufacturer": "Adafruit",
+      "mpn": "3317",
+      "category": "sensor",
+      "price_usd": 14.95,
+      "url": "https://www.adafruit.com/product/3317",
+      "description": "Laser time-of-flight distance sensor, about 3-120 cm in default mode (up to 200 cm in long-range mode). I2C. Breakout has a regulator and level shifting, so it works with 3.3V or 5V controllers. Narrower beam than ultrasonic.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 2.6, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 19,
+        "current_peak_ma": 40,
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"measures": "distance", "range_min_cm": 3, "range_max_cm": 200, "i2c_address_default": "0x29"}
+      }
+    },
+    {
+      "id": "pololu-vl53l1x",
+      "name": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier",
+      "manufacturer": "Pololu",
+      "mpn": "3415",
+      "category": "sensor",
+      "price_usd": 19.95,
+      "url": "https://www.pololu.com/product/3415",
+      "description": "Longer-range laser time-of-flight sensor, up to about 400 cm. I2C, with onboard regulator and level shifters so it works at 3.3V or 5V.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 2.6, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 20,
+        "current_peak_ma": 40,
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"measures": "distance", "range_min_cm": 4, "range_max_cm": 400, "i2c_address_default": "0x29"}
+      }
+    },
+    {
+      "id": "sharp-gp2y0a21yk0f",
+      "name": "Sharp GP2Y0A21YK0F Analog IR Distance Sensor (10-80 cm)",
+      "manufacturer": "Sharp",
+      "mpn": "GP2Y0A21YK0F",
+      "category": "sensor",
+      "price_usd": 13.95,
+      "url": "https://www.pololu.com/product/136",
+      "description": "Infrared distance sensor with an analog voltage output, 10-80 cm. 5V supply; output stays below about 3.1V, so it can feed a 3.3V ADC. Needs one analog input.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VCC", "min_v": 4.5, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 30,
+        "current_peak_ma": 40,
+        "interfaces_required": [
+          {"type": "adc", "count": 1}
+        ],
+        "attributes": {"measures": "distance", "range_min_cm": 10, "range_max_cm": 80, "output": "analog"}
+      }
+    },
+    {
+      "id": "gy-521-mpu6050",
+      "name": "GY-521 MPU-6050 6-Axis IMU Module",
+      "manufacturer": "Generic (TDK InvenSense MPU-6050)",
+      "mpn": "GY-521",
+      "category": "sensor",
+      "price_usd": 3.0,
+      "url": "https://invensense.tdk.com/products/motion-tracking/6-axis/mpu-6050/",
+      "description": "3-axis accelerometer plus 3-axis gyroscope over I2C. Module has a 3.3V regulator so VCC can be 3.3-5V. Cheap and popular for balance and tilt sensing; no magnetometer, so heading drifts. The MPU-6050 chip is end-of-life.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VCC", "min_v": 3.3, "max_v": 5.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 4,
+        "current_peak_ma": 5,
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"measures": "acceleration, rotation", "axes": 6, "i2c_address_default": "0x68"}
+      }
+    },
+    {
+      "id": "adafruit-bno085",
+      "name": "Adafruit 9-DOF Orientation IMU Fusion Breakout (BNO085)",
+      "manufacturer": "Adafruit",
+      "mpn": "4754",
+      "category": "sensor",
+      "price_usd": 24.95,
+      "url": "https://www.adafruit.com/product/4754",
+      "description": "9-axis IMU (accelerometer, gyroscope, magnetometer) with onboard sensor fusion: outputs ready-to-use orientation. I2C, SPI, or UART. Works with 3.3V or 5V controllers. Much easier than fusing raw IMU data yourself.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 3.3, "max_v": 5.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 12,
+        "current_peak_ma": 20,
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"measures": "orientation, acceleration, rotation, magnetic field", "axes": 9, "sensor_fusion": true, "i2c_address_default": "0x4A"}
+      }
+    },
+    {
+      "id": "hc-sr501-pir",
+      "name": "HC-SR501 PIR Motion Sensor",
+      "manufacturer": "Generic",
+      "mpn": "HC-SR501",
+      "category": "sensor",
+      "price_usd": 2.0,
+      "url": "https://www.adafruit.com/product/189",
+      "description": "Passive infrared motion detector, up to about 7 m. Wide supply range; digital output is 3.3V high, safe for 3.3V and 5V controllers. Adjustable sensitivity and hold time. Uses one GPIO pin.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VCC", "min_v": 4.5, "max_v": 20}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 0.1,
+        "current_peak_ma": 1,
+        "interfaces_required": [
+          {"type": "gpio", "count": 1}
+        ],
+        "attributes": {"measures": "motion", "range_max_cm": 700}
+      }
+    },
+    {
+      "id": "adafruit-bme280",
+      "name": "Adafruit BME280 Temperature, Humidity, Pressure Sensor",
+      "manufacturer": "Adafruit",
+      "mpn": "2652",
+      "category": "sensor",
+      "price_usd": 14.95,
+      "url": "https://www.adafruit.com/product/2652",
+      "description": "Environmental sensor for temperature, humidity, and barometric pressure (and so approximate altitude). I2C or SPI, works with 3.3V or 5V controllers. Very low power.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VIN", "min_v": 3.3, "max_v": 5.0}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 1,
+        "current_peak_ma": 1,
+        "interfaces_required": [
+          {"type": "i2c", "count": 1}
+        ],
+        "attributes": {"measures": "temperature, humidity, pressure", "i2c_address_default": "0x77"}
+      }
+    },
+    {
+      "id": "adafruit-tt-motor-200rpm",
+      "name": "DC Gearbox \"TT\" Motor 200RPM 3-6V",
+      "manufacturer": "Adafruit",
+      "mpn": "3777",
+      "category": "motor",
+      "price_usd": 2.95,
+      "url": "https://www.adafruit.com/product/3777",
+      "description": "Yellow plastic TT gearmotor used in most beginner robot car kits. 3-6V, about 200 RPM at 6V. Cheap but imprecise; needs a motor driver (never drive it straight from a GPIO pin).",
+      "specs": {
+        "power_inputs": [
+          {"name": "Motor terminals", "min_v": 3, "max_v": 6}
+        ],
+        "current_typical_ma": 200,
+        "current_peak_ma": 1000,
+        "interfaces_required": [
+          {"type": "dc_motor", "count": 1}
+        ],
+        "attributes": {"rpm_no_load": 200, "gear_ratio": "1:48", "stall_current_ma": 1000}
+      }
+    },
+    {
+      "id": "pololu-micro-metal-gearmotor-100-1-hp",
+      "name": "Pololu 100:1 Micro Metal Gearmotor HP 6V",
+      "manufacturer": "Pololu",
+      "mpn": "1101",
+      "category": "motor",
+      "price_usd": 21.95,
+      "url": "https://www.pololu.com/product/1101",
+      "description": "Small, strong N20-size metal gearmotor, about 320 RPM at 6V. Stall current around 1.6A at 6V, so pair it with a driver rated for that peak (TB6612FNG or DRV8833 per channel limits apply).",
+      "specs": {
+        "power_inputs": [
+          {"name": "Motor terminals", "min_v": 3, "max_v": 9}
+        ],
+        "current_typical_ma": 120,
+        "current_peak_ma": 1600,
+        "interfaces_required": [
+          {"type": "dc_motor", "count": 1}
+        ],
+        "attributes": {"rpm_no_load": 320, "gear_ratio": "100:1", "stall_current_ma": 1600, "stall_torque_kg_cm": 2.2}
+      }
+    },
+    {
+      "id": "nema17-17hs4401",
+      "name": "NEMA 17 Stepper Motor 17HS4401 (1.7A, 40 N-cm)",
+      "manufacturer": "Generic",
+      "mpn": "17HS4401",
+      "category": "motor",
+      "price_usd": 14.0,
+      "url": "https://www.amazon.com/s?k=17HS4401+nema+17",
+      "description": "Bipolar 1.8 degree/step NEMA 17 stepper, 1.7A per phase, about 40 N-cm holding torque. Used in 3D printers and CNC. Needs a stepper driver with current limiting (A4988, DRV8825, TMC2209) and usually a 12V supply.",
+      "specs": {
+        "power_inputs": [
+          {"name": "Driver supply (via stepper driver)", "min_v": 8, "max_v": 24}
+        ],
+        "current_typical_ma": 1700,
+        "current_peak_ma": 1700,
+        "interfaces_required": [
+          {"type": "stepper", "count": 1}
+        ],
+        "attributes": {"step_angle_deg": 1.8, "phase_current_ma": 1700, "holding_torque_ncm": 40, "weight_g": 280}
+      }
+    },
+    {
+      "id": "28byj-48-uln2003",
+      "name": "28BYJ-48 5V Stepper Motor with ULN2003 Driver Board",
+      "manufacturer": "Generic",
+      "mpn": "28BYJ-48 + ULN2003",
+      "category": "motor",
+      "price_usd": 4.0,
+      "url": "https://www.adafruit.com/product/858",
+      "description": "Small geared 5V unipolar stepper with its ULN2003 driver board included. Slow (about 15 RPM) but precise and cheap; good for pointers, dials, and small mechanisms. Uses 4 GPIO pins.",
+      "specs": {
+        "power_inputs": [
+          {"name": "Driver board VCC", "min_v": 5, "max_v": 5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 240,
+        "current_peak_ma": 300,
+        "interfaces_required": [
+          {"type": "gpio", "count": 4}
+        ],
+        "attributes": {"steps_per_rev": 2048, "rpm_max": 15, "includes_driver": true}
+      }
+    },
+    {
+      "id": "l298n-module",
+      "name": "L298N Dual H-Bridge Motor Driver Module",
+      "manufacturer": "Generic (STMicroelectronics L298N)",
+      "mpn": "L298N module",
+      "category": "motor_driver",
+      "price_usd": 5.0,
+      "url": "https://www.st.com/en/motor-drivers/l298.html",
+      "description": "Old but common dual H-bridge for two DC motors (or one bipolar stepper), up to 2A per channel. Inefficient: drops about 2V, so a 6V motor on a 6V supply only sees about 4V. 5V logic inputs (3.3V usually works). Onboard 5V regulator is usable with motor supply up to 12V.",
+      "specs": {
+        "power_inputs": [
+          {"name": "Motor supply (+12V terminal)", "min_v": 5, "max_v": 35},
+          {"name": "Logic (5V terminal)", "min_v": 4.5, "max_v": 7}
+        ],
+        "logic_level": "5V",
+        "current_typical_ma": 36,
+        "current_peak_ma": 36,
+        "power_outputs": [
+          {"name": "Onboard 5V regulator (motor supply <= 12V, jumper on)", "min_v": 5, "max_v": 5, "max_current_ma": 500}
+        ],
+        "interfaces_provided": [
+          {"type": "dc_motor", "count": 2}
+        ],
+        "interfaces_required": [
+          {"type": "pwm", "count": 2},
+          {"type": "gpio", "count": 4}
+        ],
+        "attributes": {"max_current_per_channel_ma": 2000, "voltage_drop_v": 2.0}
+      }
+    },
+    {
+      "id": "sparkfun-tb6612fng",
+      "name": "SparkFun Motor Driver - Dual TB6612FNG (1A)",
+      "manufacturer": "SparkFun",
+      "mpn": "ROB-14451",
+      "category": "motor_driver",
+      "price_usd": 11.5,
+      "url": "https://www.sparkfun.com/products/14451",
+      "description": "Efficient dual H-bridge for two small DC motors: 1.2A continuous (3.2A peak) per channel, motor supply 4.5-13.5V. Logic supply 2.7-5.5V so it works with 3.3V or 5V controllers. Much better than the L298N for small robots.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VM (motor supply)", "min_v": 4.5, "max_v": 13.5},
+          {"name": "VCC (logic)", "min_v": 2.7, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 2,
+        "current_peak_ma": 2,
+        "interfaces_provided": [
+          {"type": "dc_motor", "count": 2}
+        ],
+        "interfaces_required": [
+          {"type": "pwm", "count": 2},
+          {"type": "gpio", "count": 5}
+        ],
+        "attributes": {"max_current_per_channel_ma": 1200, "peak_current_per_channel_ma": 3200}
+      }
+    },
+    {
+      "id": "adafruit-drv8833",
+      "name": "Adafruit DRV8833 DC/Stepper Motor Driver Breakout",
+      "manufacturer": "Adafruit",
+      "mpn": "3297",
+      "category": "motor_driver",
+      "price_usd": 4.95,
+      "url": "https://www.adafruit.com/product/3297",
+      "description": "Tiny dual H-bridge for two DC motors or one stepper: 1.2A per channel (2A peak), motor supply 2.7-10.8V. Works with 3.3V or 5V logic. Good for low-voltage robots powered by 1S/2S cells or 4xAA.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VM (motor supply)", "min_v": 2.7, "max_v": 10.8}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 2,
+        "current_peak_ma": 2,
+        "interfaces_provided": [
+          {"type": "dc_motor", "count": 2}
+        ],
+        "interfaces_required": [
+          {"type": "pwm", "count": 4}
+        ],
+        "attributes": {"max_current_per_channel_ma": 1200, "peak_current_per_channel_ma": 2000}
+      }
+    },
+    {
+      "id": "pololu-a4988",
+      "name": "Pololu A4988 Stepper Motor Driver Carrier",
+      "manufacturer": "Pololu",
+      "mpn": "1182",
+      "category": "motor_driver",
+      "price_usd": 9.95,
+      "url": "https://www.pololu.com/product/1182",
+      "description": "Driver for one bipolar stepper motor with adjustable current limit and up to 1/16 microstepping. Motor supply 8-35V; about 1A per phase without a heatsink, up to 2A with good cooling. Controlled by STEP and DIR pins; 3.3V or 5V logic.",
+      "specs": {
+        "power_inputs": [
+          {"name": "VMOT (motor supply)", "min_v": 8, "max_v": 35},
+          {"name": "VDD (logic)", "min_v": 3, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 5,
+        "current_peak_ma": 8,
+        "interfaces_provided": [
+          {"type": "stepper", "count": 1}
+        ],
+        "interfaces_required": [
+          {"type": "gpio", "count": 2}
+        ],
+        "attributes": {"max_current_per_phase_ma": 2000, "max_current_no_heatsink_ma": 1000, "microstepping": "1/16"}
+      }
+    },
+    {
+      "id": "sparkfun-logic-level-converter",
+      "name": "SparkFun Logic Level Converter - Bi-Directional",
+      "manufacturer": "SparkFun",
+      "mpn": "BOB-12009",
+      "category": "level_shifter",
+      "price_usd": 3.95,
+      "url": "https://www.sparkfun.com/products/12009",
+      "description": "Four bidirectional channels that safely translate between 3.3V and 5V signals (e.g. a 5V sensor's output into a 3.3V ESP32 or Raspberry Pi pin). Fine for I2C and slow digital signals.",
+      "specs": {
+        "power_inputs": [
+          {"name": "LV (low side reference)", "min_v": 1.8, "max_v": 5.0},
+          {"name": "HV (high side reference)", "min_v": 3.3, "max_v": 5.5}
+        ],
+        "logic_level": "3.3V/5V",
+        "current_typical_ma": 0.1,
+        "current_peak_ma": 1,
+        "interfaces_provided": [
+          {"type": "level_shift", "count": 4}
+        ],
+        "attributes": {}
+      }
+    },
+    {
+      "id": "adafruit-half-breadboard",
+      "name": "Half-Size Breadboard",
+      "manufacturer": "Adafruit",
+      "mpn": "64",
+      "category": "structural",
+      "price_usd": 5.0,
+      "url": "https://www.adafruit.com/product/64",
+      "description": "400-tie-point solderless breadboard for prototyping circuits without soldering. Not suitable for high-current motor or servo power.",
+      "specs": {
+        "attributes": {"tie_points": 400}
+      }
+    },
+    {
+      "id": "jumper-wire-kit",
+      "name": "Premium Jumper Wires 40-pack (M/M, M/F, F/F assortment)",
+      "manufacturer": "Adafruit",
+      "mpn": "758",
+      "category": "connector",
+      "price_usd": 3.95,
+      "url": "https://www.adafruit.com/product/758",
+      "description": "Dupont-style jumper wires for connecting boards, breadboards, and sensor breakouts. Thin wire: fine for signals and low-current power, not for servo or motor power buses.",
+      "specs": {
+        "attributes": {"count": 40}
+      }
+    },
+    {
+      "id": "xt60-pigtail",
+      "name": "XT60 Male Connector with 12AWG Pigtail",
+      "manufacturer": "Generic (Amass XT60)",
+      "mpn": "XT60-M-12AWG",
+      "category": "connector",
+      "price_usd": 2.5,
+      "url": "https://www.amazon.com/s?k=XT60+male+pigtail+12AWG",
+      "description": "Mates with the XT60 plug on most LiPo packs so the battery can feed a regulator or motor driver. Rated around 30A continuous.",
+      "specs": {
+        "attributes": {"rated_current_a": 30, "wire_gauge_awg": 12}
+      }
+    },
+    {
+      "id": "2x18650-battery-holder",
+      "name": "2x 18650 Battery Holder (series, with leads)",
+      "manufacturer": "Generic",
+      "mpn": "2x18650-holder",
+      "category": "connector",
+      "price_usd": 2.0,
+      "url": "https://www.amazon.com/s?k=2x18650+battery+holder+series",
+      "description": "Holds two 18650 cells in series for a 7.2V nominal (8.4V full) pack. No protection circuit: pair with protected cells or a 2S BMS.",
+      "specs": {
+        "attributes": {"cells": 2, "configuration": "series"}
+      }
+    }
+  ]
+}

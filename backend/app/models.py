@@ -1,0 +1,133 @@
+"""Pydantic models shared by the API, the catalog, the agent, and (later) the verifier.
+
+Units are fixed so the verifier never has to guess: volts (V), milliamps (mA), US dollars.
+"""
+
+from enum import StrEnum
+
+from pydantic import BaseModel, Field, HttpUrl, model_validator
+
+
+class Category(StrEnum):
+    MICROCONTROLLER = "microcontroller"
+    SBC = "sbc"  # single-board computer, e.g. Raspberry Pi
+    SERVO = "servo"
+    SERVO_DRIVER = "servo_driver"
+    REGULATOR = "regulator"
+    BATTERY = "battery"
+    SENSOR = "sensor"
+    MOTOR = "motor"
+    MOTOR_DRIVER = "motor_driver"
+    LEVEL_SHIFTER = "level_shifter"
+    CONNECTOR = "connector"
+    STRUCTURAL = "structural"
+
+
+class LogicLevel(StrEnum):
+    V3_3 = "3.3V"
+    V5 = "5V"
+    TOLERANT = "3.3V/5V"  # works with either (e.g. breakouts with onboard level shifting)
+    NA = "n/a"  # no logic signals (batteries, regulators, plain motors)
+
+
+class InterfaceType(StrEnum):
+    GPIO = "gpio"
+    PWM = "pwm"
+    ADC = "adc"
+    I2C = "i2c"
+    SPI = "spi"
+    UART = "uart"
+    USB = "usb"
+    DC_MOTOR = "dc_motor"  # a motor driver's output channel for one DC motor
+    STEPPER = "stepper"  # a driver's output for one stepper motor
+    LEVEL_SHIFT = "level_shift"  # one bidirectional level-shifting channel
+
+
+class Interface(BaseModel):
+    type: InterfaceType
+    count: int = Field(ge=1)
+
+
+class PowerInput(BaseModel):
+    """One way of powering a part. Boards often have several (USB, barrel jack, VIN pin)."""
+
+    name: str
+    min_v: float = Field(gt=0)
+    max_v: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _range_ok(self) -> "PowerInput":
+        if self.min_v > self.max_v:
+            raise ValueError(f"min_v {self.min_v} > max_v {self.max_v}")
+        return self
+
+
+class PowerOutput(BaseModel):
+    """Power a part can supply: a regulator's output, a battery, a board's 3.3V pin."""
+
+    name: str
+    min_v: float = Field(gt=0)
+    max_v: float = Field(gt=0)
+    nominal_v: float | None = None
+    max_current_ma: float = Field(gt=0)
+    capacity_mah: float | None = None  # batteries only
+
+    @model_validator(mode="after")
+    def _range_ok(self) -> "PowerOutput":
+        if self.min_v > self.max_v:
+            raise ValueError(f"min_v {self.min_v} > max_v {self.max_v}")
+        return self
+
+
+class PartSpecs(BaseModel):
+    power_inputs: list[PowerInput] = []
+    logic_level: LogicLevel = LogicLevel.NA
+    current_typical_ma: float | None = Field(default=None, ge=0)
+    current_peak_ma: float | None = Field(default=None, ge=0)
+    power_outputs: list[PowerOutput] = []
+    interfaces_provided: list[Interface] = []
+    interfaces_required: list[Interface] = []
+    # Category-specific extras: torque_kg_cm, range_cm, stall_current_ma, ...
+    attributes: dict[str, float | int | str | bool] = {}
+
+
+class Part(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    name: str
+    manufacturer: str
+    mpn: str  # manufacturer part number
+    category: Category
+    price_usd: float = Field(gt=0)
+    url: HttpUrl
+    description: str
+    specs: PartSpecs
+
+
+# ---- Design output -------------------------------------------------------------
+# A first cut so the API has a response shape. Expect these to change once the
+# agent's submit_design tool is designed.
+
+
+class Subsystem(BaseModel):
+    name: str  # e.g. "locomotion", "sensing", "power"
+    purpose: str
+
+
+class BOMLine(BaseModel):
+    part_id: str
+    quantity: int = Field(ge=1)
+    subsystem: str
+    reason: str  # why this part was chosen
+
+
+class Design(BaseModel):
+    project: str
+    subsystems: list[Subsystem]
+    bom_lines: list[BOMLine]
+    notes: list[str] = []  # wiring notes, warnings
+    total_cost_usd: float
+
+
+class DesignRequest(BaseModel):
+    prompt: str = Field(min_length=10, max_length=2000)
+    budget_usd: float | None = Field(default=None, gt=0)
