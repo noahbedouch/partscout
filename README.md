@@ -12,9 +12,10 @@ project and picks parts from a structured catalog; plain code checks power,
 voltage, interfaces, and budget, and sends specific failures back to the agent
 until the design passes.
 
-> Status: phase 2. Type a project, get a parts list chosen from the catalog by a
+> Status: phase 4. Type a project, get a parts list chosen from the catalog by a
 > Claude tool-use agent and checked by a deterministic verifier (power budget,
 > voltages, interfaces, logic levels, budget) that sends failures back for revision.
+> An eval suite (`evals/`) scores the agent on 15 projects with deterministic checks.
 
 ## Architecture
 

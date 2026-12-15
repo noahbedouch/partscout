@@ -58,7 +58,7 @@ def test_design_endpoint_maps_agent_failure(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def failing_run(request: DesignRequest, catalog: Catalog) -> DesignResult:
-        raise agent.AgentError("no accepted design")
+        raise agent.AgentError("no accepted design", "iteration_cap")
 
     monkeypatch.setattr(agent, "run_design", failing_run)
     resp = client.post("/designs", json={"prompt": "a robot car that avoids walls"})

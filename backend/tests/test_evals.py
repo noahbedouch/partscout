@@ -1,0 +1,284 @@
+"""The eval harness itself: cases, references, grader, runner, and spend guard. Offline."""
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import anthropic
+import httpx2
+import pytest
+
+from app.catalog import Catalog
+from app.models import Design
+from app.tools import SUBMIT_DESIGN
+from evals import run as run_module
+from evals.cases import Case, load_cases, load_reference
+from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
+from evals.grade import grade
+from evals.run import main, run_suite, select_cases, summarize, wilson_interval
+from tests.fakes import FakeClient, FakeResponse, FakeUsage, text, tool_call
+
+CASES = load_cases()
+BY_ID = {c.id: c for c in CASES}
+
+
+def reference_design(case: Case, catalog: Catalog, **changes: Any) -> Design:
+    ref = load_reference(case.id)
+    assert ref is not None
+    total = sum(catalog.get(b["part_id"]).price_usd * b["quantity"] for b in ref["bom_lines"])  # type: ignore[union-attr]
+    data = {**ref, "project": case.prompt, "total_cost_usd": round(total, 2), **changes}
+    return Design.model_validate(data)
+
+
+def run(
+    cases: list[Case], catalog: Catalog, tmp_path: Path, make_client: Any, ledger: Ledger
+) -> Any:
+    return run_suite(
+        cases,
+        catalog,
+        make_client,
+        model="test",
+        ledger=ledger,
+        out_dir=tmp_path / "run",
+        echo=lambda _: None,
+    )
+
+
+# ---- cases and references --------------------------------------------------------
+
+
+def test_cases_have_references_exactly_when_solvable() -> None:
+    assert len(CASES) >= 15
+    for case in CASES:
+        has_ref = load_reference(case.id) is not None
+        assert has_ref == (case.expect == "design"), case.id
+
+
+def test_requirements_name_real_parts(catalog: Catalog) -> None:
+    for case in CASES:
+        for req in case.requirements:
+            for pid in req.parts:
+                assert catalog.get(pid) is not None, f"{case.id}: {pid}"
+
+
+def test_requirement_needs_exactly_one_target() -> None:
+    with pytest.raises(ValueError):
+        Case.model_validate(
+            {
+                "id": "x",
+                "prompt": "a test project here",
+                "expect": "design",
+                "requirements": [
+                    {"label": "both", "category": "servo", "parts": ["towerpro-sg90"]}
+                ],
+            }
+        )
+
+
+# ---- grader ---------------------------------------------------------------------
+
+
+def test_reference_designs_grade_as_passing(catalog: Catalog) -> None:
+    for case in CASES:
+        if case.expect == "design":
+            g = grade(case, reference_design(case, catalog), catalog)
+            assert g.passed, (case.id, g.details)
+
+
+def test_missing_usb_supply_fails_requirements(catalog: Catalog) -> None:
+    case = BY_ID["pir-motion-alarm"]
+    design = reference_design(case, catalog)
+    bom = [b for b in design.bom_lines if b.part_id != "usb-c-5v-3a-psu"]
+    power = [p for p in design.power_connections if p.source != "usb-c-5v-3a-psu"]
+    g = grade(
+        case, design.model_copy(update={"bom_lines": bom, "power_connections": power}), catalog
+    )
+    assert not g.checks["requirements"]
+    assert any("USB supply" in d for d in g.details)
+
+
+def test_understated_total_still_fails_budget(catalog: Catalog) -> None:
+    case = BY_ID["servo-sweeper"]  # under $25
+    design = reference_design(case, catalog)
+    pricey = [*design.bom_lines]
+    pricey[0] = pricey[0].model_copy(update={"part_id": "arduino-mega-2560"})
+    g = grade(
+        case, design.model_copy(update={"bom_lines": pricey, "total_cost_usd": 10.0}), catalog
+    )
+    assert not g.checks["budget"]
+    assert any("design says $10.00" in d for d in g.details)
+
+
+def test_unknown_part_fails_without_crashing(catalog: Catalog) -> None:
+    case = BY_ID["robot-car-basic"]
+    design = reference_design(case, catalog)
+    bom = [*design.bom_lines, design.bom_lines[0].model_copy(update={"part_id": "flux-capacitor"})]
+    g = grade(case, design.model_copy(update={"bom_lines": bom}), catalog)
+    assert not g.checks["parts_exist"] and not g.checks["verified"]
+
+
+def test_verifier_errors_fail_the_case(catalog: Catalog) -> None:
+    case = BY_ID["robot-car-basic"]
+    design = reference_design(case, catalog)
+    g = grade(case, design.model_copy(update={"power_connections": []}), catalog)
+    assert not g.checks["verified"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "ok"),
+    [("stalled", True), ("iteration_cap", True), ("refusal", False), ("max_tokens", False)],
+)
+def test_no_design_only_passes_on_a_real_give_up(catalog: Catalog, kind: str, ok: bool) -> None:
+    assert grade(BY_ID["printer-under-15"], None, catalog, kind).passed is ok
+
+
+def test_design_for_impossible_case_fails(catalog: Catalog) -> None:
+    design = reference_design(BY_ID["robot-car-basic"], catalog)
+    assert not grade(BY_ID["printer-under-15"], design, catalog).passed
+
+
+# ---- runner ---------------------------------------------------------------------
+
+
+def test_oracle_passes_everything(catalog: Catalog, tmp_path: Path) -> None:
+    suite = run(
+        CASES, catalog, tmp_path, lambda c: ScriptedClient(load_reference(c.id)), Ledger((0, 0))
+    )
+    assert [r["prompt_id"] for r in suite.rows if not r["grade"]["pass"]] == []
+    assert len(suite.rows) == len(CASES)
+    out = tmp_path / "run"
+    lines = (out / "results.jsonl").read_text().splitlines()
+    assert len(lines) == len(CASES)
+    trace = json.loads((out / "traces" / "robot-car-basic_rep0.json").read_text())
+    assert [t["role"] for t in trace] == ["system", "user", "tool_call"]
+
+
+def test_null_passes_only_no_design_cases(catalog: Catalog, tmp_path: Path) -> None:
+    suite = run(CASES, catalog, tmp_path, lambda c: ScriptedClient(None), Ledger((0, 0)))
+    passed = {r["prompt_id"] for r in suite.rows if r["grade"]["pass"]}
+    assert passed == {c.id for c in CASES if c.expect == "no_design"}
+    summary = summarize(suite, run_id="x", mode="null", model="test")
+    assert summary["by_expect"]["design"] == f"0/{sum(c.expect == 'design' for c in CASES)}"
+
+
+def test_reused_output_dir_is_refused(catalog: Catalog, tmp_path: Path) -> None:
+    cases = [BY_ID["robot-car-basic"]]
+    run(cases, catalog, tmp_path, lambda c: ScriptedClient(load_reference(c.id)), Ledger((0, 0)))
+    with pytest.raises(FileExistsError):
+        run(
+            cases, catalog, tmp_path, lambda c: ScriptedClient(load_reference(c.id)), Ledger((0, 0))
+        )
+
+
+def test_select_cases_rejects_unknown_filters() -> None:
+    with pytest.raises(SystemExit):
+        select_cases(CASES, ["nope"], [])
+    with pytest.raises(SystemExit):
+        select_cases(CASES, [], ["no-such-tag"])
+    with pytest.raises(SystemExit):
+        select_cases(CASES, ["robot-car-basic"], ["negative"])  # valid, but no overlap
+    assert [c.id for c in select_cases(CASES, [], ["negative"])] == [
+        "printer-under-15",
+        "quadruped-mg996r-under-60",
+    ]
+
+
+# ---- cost and spend guard ---------------------------------------------------------
+
+
+def test_cost_counts_cache_rates() -> None:
+    usage = {
+        "input": 1_000_000,
+        "output": 1_000_000,
+        "cache_read": 1_000_000,
+        "cache_write": 1_000_000,
+    }
+    # 0.10 + 0.50 + 0.10*0.1 + 0.10*1.25
+    assert cost_usd(usage, (0.10, 0.50)) == pytest.approx(0.735)
+
+
+def submitting(case: Case, input_tokens: int) -> FakeClient:
+    ref = load_reference(case.id)
+    assert ref is not None
+    usage = FakeUsage(input_tokens=input_tokens, output_tokens=0)
+    return FakeClient([FakeResponse([tool_call(SUBMIT_DESIGN, ref)], usage=usage)])
+
+
+def test_ledger_stops_before_a_call_that_would_cross_the_cap(
+    catalog: Catalog, tmp_path: Path
+) -> None:
+    cases = [BY_ID["robot-car-basic"], BY_ID["servo-sweeper"], BY_ID["pir-motion-alarm"]]
+    # Each call bills $0.01 of input and first reserves ~$0.0086 (16k output tokens
+    # plus the estimated input), so after one case the next call would cross $0.015.
+    ledger = Ledger((0.10, 0.50), cap_usd=0.015)
+    suite = run(cases, catalog, tmp_path, lambda c: submitting(c, 100_000), ledger)
+    assert [r["prompt_id"] for r in suite.rows] == ["robot-car-basic"]
+    assert suite.errors[0]["prompt_id"] == "servo-sweeper"
+    assert suite.errors[0]["failure_class"] == "budget_halt"
+    assert suite.skipped == ["pir-motion-alarm"]
+    assert suite.spent_usd == pytest.approx(0.01)
+    assert (tmp_path / "run" / "errors.jsonl").exists()
+
+
+def test_ledger_blocks_even_the_first_call_when_cap_is_tiny(
+    catalog: Catalog, tmp_path: Path
+) -> None:
+    case = BY_ID["robot-car-basic"]
+    client = submitting(case, 1)
+    suite = run([case], catalog, tmp_path, lambda c: client, Ledger((0.10, 0.50), 0.001))
+    assert suite.rows == [] and suite.errors[0]["failure_class"] == "budget_halt"
+    assert client.messages.calls == []
+
+
+@pytest.mark.parametrize("cap", [0, -1, math.nan, math.inf])
+def test_ledger_rejects_bad_caps(cap: float) -> None:
+    with pytest.raises(ValueError):
+        Ledger((0.10, 0.50), cap)
+
+
+def test_api_error_is_logged_not_scored_and_halts_the_run(catalog: Catalog, tmp_path: Path) -> None:
+    class Failing:
+        class messages:  # noqa: N801 - mimics the SDK attribute
+            @staticmethod
+            def create(**kwargs: Any) -> Any:
+                raise anthropic.APIConnectionError(request=httpx2.Request("POST", "http://x"))
+
+    cases = [BY_ID["robot-car-basic"], BY_ID["servo-sweeper"]]
+    suite = run(cases, catalog, tmp_path, lambda c: Failing(), Ledger((0.10, 0.50), 1.0))
+    assert suite.rows == []
+    assert suite.errors[0]["failure_class"] == "api_error"
+    assert suite.skipped == ["servo-sweeper"]
+
+
+def test_trace_does_not_repeat_a_response_when_the_next_call_fails() -> None:
+    first = FakeResponse([text("thinking it over")], stop_reason="end_turn")
+    recorder = RecordingClient(FakeClient([first]))
+    messages: list[dict[str, Any]] = [{"role": "user", "content": "hi"}]
+    recorder.messages.create(model="m", max_tokens=10, system="s", messages=messages)
+    messages.append({"role": "assistant", "content": first.content})
+    with pytest.raises(AssertionError):  # FakeClient is out of scripted responses
+        recorder.messages.create(model="m", max_tokens=10, system="s", messages=messages)
+    assert [t["role"] for t in recorder.trace()] == ["system", "user", "assistant"]
+
+
+def test_ledger_reserve_raises_when_over() -> None:
+    ledger = Ledger((0.10, 0.50), 0.01)
+    ledger.reserve({"max_tokens": 1000, "messages": []})
+    with pytest.raises(BudgetExhausted):
+        ledger.reserve({"max_tokens": 100_000, "messages": []})
+    assert ledger.exhausted
+
+
+def test_wilson_interval() -> None:
+    assert wilson_interval(0, 0) == (0.0, 0.0)
+    lo, hi = wilson_interval(15, 15)
+    assert hi == 1.0 and 0.75 < lo < 0.85
+
+
+def test_cli_offline_run_writes_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_module, "RESULTS_DIR", tmp_path)
+    assert main(["--case", "robot-car-basic", "--case", "printer-under-15"]) == 0
+    (run_dir,) = tmp_path.iterdir()
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["passed"] == 2 and summary["by_expect"] == {"design": "1/1", "no_design": "1/1"}

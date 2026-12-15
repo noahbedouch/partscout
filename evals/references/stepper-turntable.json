@@ -1,0 +1,67 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "arduino-uno-r3",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "pololu-a4988",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "nema17-17hs4401",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "wall-adapter-12v-2a",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "wall-adapter-12v-2a",
+      "source_output": "Barrel 12V",
+      "load": "arduino-uno-r3",
+      "load_input": "VIN / barrel jack"
+    },
+    {
+      "source": "wall-adapter-12v-2a",
+      "source_output": "Barrel 12V",
+      "load": "pololu-a4988",
+      "load_input": "VMOT (motor supply)"
+    },
+    {
+      "source": "arduino-uno-r3",
+      "source_output": "3.3V pin",
+      "load": "pololu-a4988",
+      "load_input": "VDD (logic)"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "arduino-uno-r3",
+      "consumer": "pololu-a4988",
+      "interface": "gpio"
+    },
+    {
+      "provider": "pololu-a4988",
+      "consumer": "nema17-17hs4401",
+      "interface": "stepper"
+    }
+  ],
+  "notes": []
+}

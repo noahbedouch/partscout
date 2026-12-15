@@ -1,0 +1,50 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "raspberry-pi-pico-w",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "adafruit-bme280",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "usb-c-5v-3a-psu",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "raspberry-pi-pico-w",
+      "load_input": "USB (VBUS)"
+    },
+    {
+      "source": "raspberry-pi-pico-w",
+      "source_output": "3V3(OUT) pin",
+      "load": "adafruit-bme280",
+      "load_input": "VIN"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "raspberry-pi-pico-w",
+      "consumer": "adafruit-bme280",
+      "interface": "i2c"
+    }
+  ],
+  "notes": []
+}

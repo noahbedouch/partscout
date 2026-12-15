@@ -1,0 +1,68 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "raspberry-pi-pico",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "hc-sr04",
+      "quantity": 2,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "sparkfun-logic-level-converter",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "usb-c-5v-3a-psu",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "raspberry-pi-pico",
+      "load_input": "USB (VBUS)"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "hc-sr04",
+      "load_input": "VCC"
+    },
+    {
+      "source": "raspberry-pi-pico",
+      "source_output": "3V3(OUT) pin",
+      "load": "sparkfun-logic-level-converter",
+      "load_input": "LV (low side reference)"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "sparkfun-logic-level-converter",
+      "load_input": "HV (high side reference)"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "raspberry-pi-pico",
+      "consumer": "hc-sr04",
+      "interface": "gpio"
+    }
+  ],
+  "notes": []
+}

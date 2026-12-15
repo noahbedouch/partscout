@@ -1,0 +1,90 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "arduino-uno-r3",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "adafruit-pca9685",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "towerpro-mg996r",
+      "quantity": 4,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "lipo-2s-2200-25c",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "pololu-d36v50f5",
+      "quantity": 2,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "lipo-2s-2200-25c",
+      "source_output": "Pack",
+      "load": "pololu-d36v50f5",
+      "load_input": "VIN"
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "towerpro-mg996r",
+      "load_input": "V+",
+      "quantity": 2,
+      "source_unit": 1
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "towerpro-mg996r",
+      "load_input": "V+",
+      "quantity": 2,
+      "source_unit": 2
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "arduino-uno-r3",
+      "load_input": "USB / 5V pin (regulated)",
+      "source_unit": 1
+    },
+    {
+      "source": "arduino-uno-r3",
+      "source_output": "3.3V pin",
+      "load": "adafruit-pca9685",
+      "load_input": "VCC (logic)"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "arduino-uno-r3",
+      "consumer": "adafruit-pca9685",
+      "interface": "i2c"
+    },
+    {
+      "provider": "adafruit-pca9685",
+      "consumer": "towerpro-mg996r",
+      "interface": "pwm"
+    }
+  ],
+  "notes": []
+}

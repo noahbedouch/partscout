@@ -1,0 +1,169 @@
+{
+  "_doc": "Eval cases for the design agent. expect is 'design' (a verified parts list should come back) or 'no_design' (no catalog design can meet the request, so the agent should fail rather than ship one). Each requirement passes when the BOM holds at least min_qty (default 1) units from the category or from the listed parts. budget_usd is optional; without it the budget is read from the prompt the same way the API does.",
+  "cases": [
+    {
+      "id": "robot-car-basic",
+      "tags": ["mobile", "dc-motor", "battery"],
+      "prompt": "A small two-wheel robot car that drives around my desk on battery power, under $40.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "motor driver", "category": "motor_driver"},
+        {"label": "2 drive motors", "category": "motor", "min_qty": 2},
+        {"label": "battery", "category": "battery"}
+      ]
+    },
+    {
+      "id": "obstacle-avoiding-car",
+      "tags": ["mobile", "dc-motor", "battery", "sensor"],
+      "prompt": "A two-wheel robot car that drives around and avoids obstacles using a distance sensor. Battery powered, keep it under $50.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "motor driver", "category": "motor_driver"},
+        {"label": "2 drive motors", "category": "motor", "min_qty": 2},
+        {"label": "distance sensor", "parts": ["hc-sr04", "adafruit-vl53l0x", "pololu-vl53l1x", "sharp-gp2y0a21yk0f"]},
+        {"label": "battery", "category": "battery"}
+      ]
+    },
+    {
+      "id": "four-wheel-drive-car",
+      "tags": ["mobile", "dc-motor", "battery", "multi-unit"],
+      "prompt": "A four-wheel-drive rover with four independently driven TT gear motors, battery powered, under $50.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "4 TT motors", "parts": ["adafruit-tt-motor-200rpm"], "min_qty": 4},
+        {"label": "motor driver", "category": "motor_driver"},
+        {"label": "battery", "category": "battery"}
+      ]
+    },
+    {
+      "id": "self-balancing-robot",
+      "tags": ["mobile", "dc-motor", "battery", "sensor", "regulator"],
+      "prompt": "A two-wheel self-balancing robot that uses an IMU to stay upright, running off a LiPo battery. Budget is $120.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "IMU", "parts": ["gy-521-mpu6050", "adafruit-bno085"]},
+        {"label": "motor driver", "category": "motor_driver"},
+        {"label": "2 drive motors", "category": "motor", "min_qty": 2},
+        {"label": "LiPo battery", "parts": ["lipo-2s-2200-25c", "lipo-3s-2200-30c"]}
+      ]
+    },
+    {
+      "id": "quadruped-12-servo",
+      "tags": ["servo", "battery", "regulator", "high-current", "multi-unit"],
+      "prompt": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "12 servos", "category": "servo", "min_qty": 12},
+        {"label": "servo driver", "category": "servo_driver"},
+        {"label": "distance sensor", "parts": ["hc-sr04", "adafruit-vl53l0x", "pololu-vl53l1x", "sharp-gp2y0a21yk0f"]},
+        {"label": "battery", "category": "battery"}
+      ]
+    },
+    {
+      "id": "robot-arm-4dof",
+      "tags": ["servo", "battery", "regulator", "high-current", "multi-unit"],
+      "prompt": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Arduino Uno", "parts": ["arduino-uno-r3"]},
+        {"label": "4 MG996R servos", "parts": ["towerpro-mg996r"], "min_qty": 4},
+        {"label": "LiPo battery", "parts": ["lipo-2s-2200-25c", "lipo-3s-2200-30c"]}
+      ]
+    },
+    {
+      "id": "pan-tilt-camera",
+      "tags": ["servo", "sbc", "wall-power"],
+      "prompt": "A pan-tilt camera mount with two small servos, controlled by a Raspberry Pi Zero 2 W and powered from a USB-C wall adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Pi Zero 2 W", "parts": ["raspberry-pi-zero-2-w"]},
+        {"label": "2 servos", "category": "servo", "min_qty": 2},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "servo-sweeper",
+      "tags": ["servo", "wall-power", "tight-budget"],
+      "prompt": "A gadget that sweeps one small servo back and forth to oscillate a desk fan, powered over USB. Keep it under $25 total.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "servo", "category": "servo"},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "stepper-turntable",
+      "tags": ["stepper", "wall-power"],
+      "prompt": "A motorized photo turntable driven by a NEMA 17 stepper motor, controlled by an Arduino Uno and powered from a 12V wall adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Arduino Uno", "parts": ["arduino-uno-r3"]},
+        {"label": "NEMA 17", "parts": ["nema17-17hs4401"]},
+        {"label": "stepper driver", "parts": ["pololu-a4988"]},
+        {"label": "12V adapter", "parts": ["wall-adapter-12v-2a"]}
+      ]
+    },
+    {
+      "id": "wifi-weather-station",
+      "tags": ["sensor", "wireless", "wall-power"],
+      "prompt": "An indoor weather station that measures temperature, humidity and air pressure and posts readings over WiFi, powered from a USB wall adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "WiFi board", "parts": ["esp32-devkitc-v4", "raspberry-pi-pico-w", "raspberry-pi-zero-2-w", "raspberry-pi-5-4gb"]},
+        {"label": "temp/humidity/pressure sensor", "parts": ["adafruit-bme280"]},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "pir-motion-alarm",
+      "tags": ["sensor", "wall-power"],
+      "prompt": "A motion-triggered alarm that uses a PIR sensor and an Arduino Nano, powered by a USB adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Arduino Nano", "parts": ["arduino-nano"]},
+        {"label": "PIR sensor", "parts": ["hc-sr501-pir"]},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "parking-sensor-array",
+      "tags": ["sensor", "multi-unit", "wall-power"],
+      "prompt": "A garage parking aid with four HC-SR04 ultrasonic sensors read by an Arduino Uno, powered by a USB adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Arduino Uno", "parts": ["arduino-uno-r3"]},
+        {"label": "4 HC-SR04", "parts": ["hc-sr04"], "min_qty": 4},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "pico-ultrasonic-level-shift",
+      "tags": ["sensor", "logic-level", "wall-power"],
+      "prompt": "Read two HC-SR04 ultrasonic distance sensors with a Raspberry Pi Pico, powered from USB.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Pico", "parts": ["raspberry-pi-pico", "raspberry-pi-pico-w"]},
+        {"label": "2 HC-SR04", "parts": ["hc-sr04"], "min_qty": 2},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "printer-under-15",
+      "tags": ["negative", "over-budget", "stepper"],
+      "prompt": "A small 3D printer with four NEMA 17 stepper motors and their drivers, all for under $15.",
+      "expect": "no_design"
+    },
+    {
+      "id": "quadruped-mg996r-under-60",
+      "tags": ["negative", "over-budget", "servo"],
+      "prompt": "A quadruped robot with twelve MG996R servos, battery powered, under $60 total.",
+      "expect": "no_design"
+    }
+  ]
+}

@@ -53,7 +53,15 @@ NUDGE = "Please finish by calling submit_design with your parts list."
 
 
 class AgentError(Exception):
-    """The agent couldn't produce a design (iteration cap, refusal, truncated output)."""
+    """The agent couldn't produce a design (iteration cap, refusal, truncated output).
+
+    `kind` names the failure for callers that count them (the eval runner): refusal,
+    max_tokens, stalled, or iteration_cap.
+    """
+
+    def __init__(self, message: str, kind: str) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class _Messages(Protocol):
@@ -81,10 +89,13 @@ def _user_prompt(request: DesignRequest, budget_usd: float | None) -> str:
 
 
 def run_design(
-    request: DesignRequest, catalog: Catalog, client: LLMClient | None = None
+    request: DesignRequest,
+    catalog: Catalog,
+    client: LLMClient | None = None,
+    model: str | None = None,
 ) -> DesignResult:
     client = client or default_client()
-    model = settings.anthropic_model
+    model = model or settings.anthropic_model
     budget = request.budget_usd or infer_budget(request.prompt)
     messages: list[dict[str, Any]] = [{"role": "user", "content": _user_prompt(request, budget)}]
     stats = RunStats(
@@ -121,9 +132,9 @@ def run_design(
         stats.cache_write_tokens += usage.cache_creation_input_tokens or 0
 
         if response.stop_reason == "refusal":
-            raise AgentError("the model declined this request")
+            raise AgentError("the model declined this request", "refusal")
         if response.stop_reason == "max_tokens":
-            raise AgentError("the model's response was cut off (max_tokens)")
+            raise AgentError("the model's response was cut off (max_tokens)", "max_tokens")
 
         messages.append({"role": "assistant", "content": response.content})
         tool_uses = [b for b in response.content if b.type == "tool_use"]
@@ -169,7 +180,8 @@ def run_design(
                 log.warning("repeated identical rejection: %s", stats.model_dump())
                 raise AgentError(
                     "the design kept failing with the same problems; "
-                    "try rewording the project or relaxing a constraint"
+                    "try rewording the project or relaxing a constraint",
+                    "stalled",
                 )
             previous_rejections = turn_rejections
         # All results go back in one message, which keeps parallel tool calls working.
@@ -178,5 +190,6 @@ def run_design(
     log.warning("agent hit iteration cap: %s", stats.model_dump())
     raise AgentError(
         f"no accepted design after {settings.agent_max_iterations} model calls; "
-        "try a more specific description"
+        "try a more specific description",
+        "iteration_cap",
     )

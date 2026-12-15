@@ -1,0 +1,50 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "arduino-nano",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "hc-sr501-pir",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "usb-c-5v-3a-psu",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "arduino-nano",
+      "load_input": "USB / 5V pin (regulated)"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "hc-sr501-pir",
+      "load_input": "VCC"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "arduino-nano",
+      "consumer": "hc-sr501-pir",
+      "interface": "gpio"
+    }
+  ],
+  "notes": []
+}

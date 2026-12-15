@@ -1,0 +1,107 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "raspberry-pi-pico",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "adafruit-pca9685",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "towerpro-mg90s",
+      "quantity": 12,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "lipo-2s-2200-25c",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "pololu-d36v50f5",
+      "quantity": 2,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "adafruit-vl53l0x",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "lipo-2s-2200-25c",
+      "source_output": "Pack",
+      "load": "pololu-d36v50f5",
+      "load_input": "VIN"
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "towerpro-mg90s",
+      "load_input": "V+",
+      "quantity": 6,
+      "source_unit": 1
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "towerpro-mg90s",
+      "load_input": "V+",
+      "quantity": 6,
+      "source_unit": 2
+    },
+    {
+      "source": "pololu-d36v50f5",
+      "source_output": "VOUT",
+      "load": "raspberry-pi-pico",
+      "load_input": "VSYS pin",
+      "source_unit": 2
+    },
+    {
+      "source": "raspberry-pi-pico",
+      "source_output": "3V3(OUT) pin",
+      "load": "adafruit-pca9685",
+      "load_input": "VCC (logic)"
+    },
+    {
+      "source": "raspberry-pi-pico",
+      "source_output": "3V3(OUT) pin",
+      "load": "adafruit-vl53l0x",
+      "load_input": "VIN"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "raspberry-pi-pico",
+      "consumer": "adafruit-pca9685",
+      "interface": "i2c"
+    },
+    {
+      "provider": "adafruit-pca9685",
+      "consumer": "towerpro-mg90s",
+      "interface": "pwm"
+    },
+    {
+      "provider": "raspberry-pi-pico",
+      "consumer": "adafruit-vl53l0x",
+      "interface": "i2c"
+    }
+  ],
+  "notes": []
+}
