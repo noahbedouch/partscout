@@ -12,8 +12,8 @@ project and picks parts from a structured catalog; plain code checks power,
 voltage, interfaces, and budget, and sends specific failures back to the agent
 until the design passes.
 
-> Status: early development (phase 1). The catalog browser and API work; the
-> design agent is being built next.
+> Status: early development (phase 1). Type a project, get a parts list chosen
+> from the catalog by a Claude tool-use agent. Verification (phase 2) is next.
 
 ## Architecture
 

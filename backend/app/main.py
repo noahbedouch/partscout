@@ -1,14 +1,18 @@
 """FastAPI app and routes."""
 
+import logging
 from typing import Annotated
 
+import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import agent
 from app.catalog import Catalog
 from app.config import settings
-from app.models import Category, Design, DesignRequest, Part
+from app.models import Category, DesignRequest, DesignResult, Part
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(title="PartScout", version="0.1.0")
 app.add_middleware(
@@ -57,8 +61,21 @@ def get_part(part_id: str, catalog: CatalogDep) -> Part:
 
 
 @app.post("/designs")
-def create_design(request: DesignRequest, catalog: CatalogDep) -> Design:
+def create_design(request: DesignRequest, catalog: CatalogDep) -> DesignResult:
     try:
         return agent.run_design(request, catalog)
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except agent.AgentError as exc:
+        raise HTTPException(status_code=422, detail=f"Couldn't design this: {exc}") from exc
+    except anthropic.AuthenticationError as exc:
+        raise HTTPException(
+            status_code=503, detail="Anthropic API key is missing or invalid; check .env"
+        ) from exc
+    except anthropic.RateLimitError as exc:
+        raise HTTPException(status_code=429, detail="Rate limited by the LLM API") from exc
+    except anthropic.APIStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"LLM API error: {exc.message}") from exc
+    except anthropic.APIConnectionError as exc:
+        raise HTTPException(status_code=502, detail="Couldn't reach the LLM API") from exc
+    except anthropic.AnthropicError as exc:
+        # e.g. the client can't be built because no credentials are configured
+        raise HTTPException(status_code=503, detail=f"LLM client error: {exc}") from exc

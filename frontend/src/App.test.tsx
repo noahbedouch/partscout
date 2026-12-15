@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Part } from './api'
+import type { DesignResult, Part } from './api'
 
 const servo: Part = {
   id: 'towerpro-sg90',
@@ -50,16 +50,53 @@ describe('App', () => {
     expect(screen.getByText('Catalog (1 parts)')).toBeInTheDocument()
   })
 
-  it('explains that the agent is not built yet when the API returns 501', async () => {
+  it('submits a project and renders the returned parts list', async () => {
+    const result: DesignResult = {
+      design: {
+        project: 'a robot arm',
+        subsystems: [{ name: 'actuation', purpose: 'moves the joints' }],
+        bom_lines: [
+          { part_id: 'towerpro-sg90', quantity: 4, subsystem: 'actuation', reason: 'cheap and light' },
+        ],
+        notes: ['Power servos from a separate 5V supply.'],
+        total_cost_usd: 12,
+      },
+      stats: {
+        model: 'claude-haiku-5-5',
+        iterations: 3,
+        tool_calls: 4,
+        input_tokens: 1000,
+        output_tokens: 200,
+        cache_read_tokens: 0,
+        rejected_submissions: 0,
+      },
+    }
+    mockFetch((url) => (url.endsWith('/designs') ? json(result) : json([servo])))
+    render(<App />)
+    await screen.findByText('Catalog (1 parts)')
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('What are you building?'), 'a robot arm with four joints')
+    await user.click(screen.getByRole('button', { name: 'Design it' }))
+
+    expect(await screen.findByText('Parts list')).toBeInTheDocument()
+    expect(screen.getByText('cheap and light')).toBeInTheDocument()
+    expect(screen.getByText('Total: $12.00')).toBeInTheDocument()
+    expect(screen.getByText('Power servos from a separate 5V supply.')).toBeInTheDocument()
+    expect(screen.getByText(/3 model calls/)).toBeInTheDocument()
+  })
+
+  it('shows the error message when the design request fails', async () => {
     mockFetch((url) =>
-      url.endsWith('/designs') ? json({ detail: 'agent loop not built yet' }, 501) : json([servo]),
+      url.endsWith('/designs')
+        ? json({ detail: 'Anthropic API key is missing or invalid; check .env' }, 503)
+        : json([servo]),
     )
     render(<App />)
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('What are you building?'), 'a robot car that avoids walls')
     await user.click(screen.getByRole('button', { name: 'Design it' }))
     await waitFor(() => {
-      expect(screen.getByText(/design agent is not built yet/i)).toBeInTheDocument()
+      expect(screen.getByText(/API key is missing/)).toBeInTheDocument()
     })
   })
 })

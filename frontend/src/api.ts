@@ -45,6 +45,21 @@ export interface Design {
   total_cost_usd: number
 }
 
+export interface RunStats {
+  model: string
+  iterations: number
+  tool_calls: number
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  rejected_submissions: number
+}
+
+export interface DesignResult {
+  design: Design
+  stats: RunStats
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -77,5 +92,5 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   listParts: () => request<Part[]>('/parts'),
   createDesign: (prompt: string) =>
-    request<Design>('/designs', { method: 'POST', body: JSON.stringify({ prompt }) }),
+    request<DesignResult>('/designs', { method: 'POST', body: JSON.stringify({ prompt }) }),
 }

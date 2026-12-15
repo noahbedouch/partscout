@@ -128,6 +128,23 @@ class Design(BaseModel):
     total_cost_usd: float
 
 
+class RunStats(BaseModel):
+    """How the agent got there: useful for cost tracking now and evals later."""
+
+    model: str
+    iterations: int  # model calls made
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    rejected_submissions: int  # submit_design calls sent back for fixes
+
+
+class DesignResult(BaseModel):
+    design: Design
+    stats: RunStats
+
+
 class DesignRequest(BaseModel):
     prompt: str = Field(min_length=10, max_length=2000)
     budget_usd: float | None = Field(default=None, gt=0)

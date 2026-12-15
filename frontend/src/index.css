@@ -191,3 +191,20 @@ a:hover {
   text-align: right;
   font-weight: 600;
 }
+
+h3 {
+  margin: 16px 0 6px;
+  font-size: 1rem;
+}
+
+.subsystems,
+.notes {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.stats {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { api, ApiError, type Design, type Part } from './api'
+import { api, type DesignResult, type Part } from './api'
 
 const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
 
@@ -15,7 +15,7 @@ function powerSummary(part: Part): string {
 
 export default function App() {
   const [prompt, setPrompt] = useState('')
-  const [design, setDesign] = useState<Design | null>(null)
+  const [result, setResult] = useState<DesignResult | null>(null)
   const [designError, setDesignError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -32,20 +32,17 @@ export default function App() {
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
   const categories = useMemo(() => [...new Set(parts.map((p) => p.category))].sort(), [parts])
   const shownParts = category === 'all' ? parts : parts.filter((p) => p.category === category)
+  const design = result?.design
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setSubmitting(true)
-    setDesign(null)
+    setResult(null)
     setDesignError(null)
     try {
-      setDesign(await api.createDesign(prompt))
+      setResult(await api.createDesign(prompt))
     } catch (err) {
-      if (err instanceof ApiError && err.status === 501) {
-        setDesignError('The design agent is not built yet. That is the next step!')
-      } else {
-        setDesignError(err instanceof Error ? err.message : String(err))
-      }
+      setDesignError(err instanceof Error ? err.message : String(err))
     } finally {
       setSubmitting(false)
     }
@@ -73,7 +70,7 @@ export default function App() {
           />
           <div className="actions">
             <button type="submit" disabled={submitting || prompt.trim().length < 10}>
-              {submitting ? 'Designing…' : 'Design it'}
+              {submitting ? 'Designing… (this can take a minute)' : 'Design it'}
             </button>
             {!prompt && (
               <button type="button" className="link" onClick={() => setPrompt(EXAMPLE)}>
@@ -83,9 +80,16 @@ export default function App() {
           </div>
         </form>
         {designError && <p className="notice">{designError}</p>}
-        {design && (
+        {result && design && (
           <div className="design">
             <h2>Parts list</h2>
+            <ul className="subsystems">
+              {design.subsystems.map((s) => (
+                <li key={s.name}>
+                  <strong>{s.name}</strong>: {s.purpose}
+                </li>
+              ))}
+            </ul>
             <table>
               <thead>
                 <tr>
@@ -123,12 +127,22 @@ export default function App() {
             </table>
             <p className="total">Total: {formatUsd(design.total_cost_usd)}</p>
             {design.notes.length > 0 && (
-              <ul className="notes">
-                {design.notes.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
+              <>
+                <h3>Notes</h3>
+                <ul className="notes">
+                  {design.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </>
             )}
+            <p className="stats">
+              {result.stats.model} · {result.stats.iterations} model calls ·{' '}
+              {result.stats.tool_calls} tool calls ·{' '}
+              {(result.stats.input_tokens + result.stats.output_tokens).toLocaleString()} tokens
+              {result.stats.rejected_submissions > 0 &&
+                ` · ${result.stats.rejected_submissions} rejected submission(s) fixed`}
+            </p>
           </div>
         )}
       </section>
