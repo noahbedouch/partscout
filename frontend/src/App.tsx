@@ -139,7 +139,13 @@ export default function App() {
             <p className="stats">
               {result.stats.model} · {result.stats.iterations} model calls ·{' '}
               {result.stats.tool_calls} tool calls ·{' '}
-              {(result.stats.input_tokens + result.stats.output_tokens).toLocaleString()} tokens
+              {(
+                result.stats.input_tokens +
+                result.stats.cache_read_tokens +
+                result.stats.cache_write_tokens +
+                result.stats.output_tokens
+              ).toLocaleString()}{' '}
+              tokens
               {result.stats.rejected_submissions > 0 &&
                 ` · ${result.stats.rejected_submissions} rejected submission(s) fixed`}
             </p>

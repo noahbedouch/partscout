@@ -85,6 +85,7 @@ def run_design(
         input_tokens=0,
         output_tokens=0,
         cache_read_tokens=0,
+        cache_write_tokens=0,
         rejected_submissions=0,
     )
 
@@ -104,6 +105,7 @@ def run_design(
         stats.input_tokens += usage.input_tokens
         stats.output_tokens += usage.output_tokens
         stats.cache_read_tokens += usage.cache_read_input_tokens or 0
+        stats.cache_write_tokens += usage.cache_creation_input_tokens or 0
 
         if response.stop_reason == "refusal":
             raise AgentError("the model declined this request")

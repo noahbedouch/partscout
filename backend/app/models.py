@@ -137,6 +137,7 @@ class RunStats(BaseModel):
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int
+    cache_write_tokens: int
     rejected_submissions: int  # submit_design calls sent back for fixes
 
 

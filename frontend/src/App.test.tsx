@@ -68,6 +68,7 @@ describe('App', () => {
         input_tokens: 1000,
         output_tokens: 200,
         cache_read_tokens: 0,
+        cache_write_tokens: 0,
         rejected_submissions: 0,
       },
     }
