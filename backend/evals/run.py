@@ -133,7 +133,9 @@ def run_case(
 
 
 def _append(path: Path, record: dict[str, Any]) -> None:
-    with path.open("a", encoding="utf-8") as f:
+    # newline="\n": text mode on Windows would otherwise write CRLF into a file git
+    # stores as LF.
+    with path.open("a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(record) + "\n")
 
 
@@ -157,7 +159,7 @@ def run_suite(
             continue
         outcome = run_case(case, make_client(case), catalog, model, ledger)
         (out_dir / "traces" / f"{case.id}_rep0.json").write_text(
-            json.dumps(outcome.trace, indent=2), encoding="utf-8"
+            json.dumps(outcome.trace, indent=2), encoding="utf-8", newline="\n"
         )
         if outcome.error is not None:
             suite.errors.append(outcome.error)
@@ -295,7 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = RESULTS_DIR / run_id
     suite = run_suite(cases, catalog, make_client, model=model, ledger=ledger, out_dir=out_dir)
     summary = summarize(suite, run_id=run_id, mode=args.mode, model=model)
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2), encoding="utf-8", newline="\n"
+    )
     if args.mode == "live":
         _append(HISTORY_PATH, summary)
 

@@ -352,3 +352,11 @@ def test_cli_offline_run_writes_summary(tmp_path: Path, monkeypatch: pytest.Monk
     (run_dir,) = tmp_path.iterdir()
     summary = json.loads((run_dir / "summary.json").read_text())
     assert summary["passed"] == 2 and summary["by_expect"] == {"design": "1/1", "no_design": "1/1"}
+
+
+def test_appended_records_use_lf_line_endings(tmp_path: Path) -> None:
+    # history.jsonl is committed with LF; text-mode appends on Windows wrote CRLF.
+    path = tmp_path / "history.jsonl"
+    run_module._append(path, {"a": 1})
+    run_module._append(path, {"b": 2})
+    assert path.read_bytes() == b'{"a": 1}\n{"b": 2}\n'
