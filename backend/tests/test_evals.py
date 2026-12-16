@@ -89,7 +89,7 @@ def test_reference_designs_grade_as_passing(catalog: Catalog) -> None:
 
 
 def test_missing_usb_supply_fails_requirements(catalog: Catalog) -> None:
-    case = BY_ID["pir-motion-alarm"]
+    case = BY_ID["pir-motion-detector"]
     design = reference_design(case, catalog)
     bom = [b for b in design.bom_lines if b.part_id != "usb-c-5v-3a-psu"]
     power = [p for p in design.power_connections if p.source != "usb-c-5v-3a-psu"]
@@ -165,6 +165,29 @@ def test_report_with_the_wrong_reason_fails(catalog: Catalog) -> None:
     assert not g.checks["reason"]
 
 
+def missing_report(*missing: str) -> Infeasibility:
+    return Infeasibility(reason="not_in_catalog", explanation="test", missing=list(missing))
+
+
+def test_not_in_catalog_report_naming_the_absent_part_passes(catalog: Catalog) -> None:
+    case = BY_ID["pir-buzzer-alarm"]
+    # The first items of the report from live eval 0f5edd, where the old alarm prompt
+    # (no buzzer named) was a case expecting a design.
+    live = missing_report("buzzer or siren (alarm output device)", "speaker or sound output")
+    assert grade(case, None, catalog, infeasible=live).passed
+
+
+def test_not_in_catalog_report_naming_the_wrong_part_fails(catalog: Catalog) -> None:
+    g = grade(BY_ID["pir-buzzer-alarm"], None, catalog, infeasible=missing_report("Arduino Nano"))
+    assert not g.checks["evidence"] and g.checks["reason"]
+    assert "names none of" in g.details[0]
+
+
+def test_people_counter_design_case_rejects_a_report(catalog: Catalog) -> None:
+    case = BY_ID["pir-motion-detector"]
+    assert not grade(case, None, catalog, infeasible=missing_report("buzzer")).passed
+
+
 def test_report_for_a_solvable_case_fails(catalog: Catalog) -> None:
     g = grade(BY_ID["robot-car-basic"], None, catalog, infeasible=report(("towerpro-mg996r", 12)))
     assert not g.passed
@@ -227,6 +250,7 @@ def test_select_cases_rejects_unknown_filters() -> None:
     assert [c.id for c in select_cases(CASES, [], ["negative"])] == [
         "printer-under-15",
         "quadruped-mg996r-under-60",
+        "pir-buzzer-alarm",
     ]
 
 
@@ -254,7 +278,7 @@ def submitting(case: Case, input_tokens: int) -> FakeClient:
 def test_ledger_stops_before_a_call_that_would_cross_the_cap(
     catalog: Catalog, tmp_path: Path
 ) -> None:
-    cases = [BY_ID["robot-car-basic"], BY_ID["servo-sweeper"], BY_ID["pir-motion-alarm"]]
+    cases = [BY_ID["robot-car-basic"], BY_ID["servo-sweeper"], BY_ID["pir-motion-detector"]]
     # Each call bills $0.01 of input and first reserves ~$0.0086 (16k output tokens
     # plus the estimated input), so after one case the next call would cross $0.015.
     ledger = Ledger((0.10, 0.50), cap_usd=0.015)
@@ -262,7 +286,7 @@ def test_ledger_stops_before_a_call_that_would_cross_the_cap(
     assert [r["prompt_id"] for r in suite.rows] == ["robot-car-basic"]
     assert suite.errors[0]["prompt_id"] == "servo-sweeper"
     assert suite.errors[0]["failure_class"] == "budget_halt"
-    assert suite.skipped == ["pir-motion-alarm"]
+    assert suite.skipped == ["pir-motion-detector"]
     assert suite.spent_usd == pytest.approx(0.01)
     assert (tmp_path / "run" / "errors.jsonl").exists()
 

@@ -1,5 +1,5 @@
 {
-  "_doc": "Eval cases for the design agent. expect is 'design' (a verified parts list should come back) or 'no_design' (no catalog design can meet the request, so the agent should report it with report_infeasible, giving `reason`). Each requirement passes when the BOM holds at least min_qty (default 1) units from the category or from the listed parts; for no_design cases, the report's minimum_parts must cover the requirements and those units alone must exceed the budget. budget_usd is optional; without it the budget is read from the prompt the same way the API does.",
+  "_doc": "Eval cases for the design agent. expect is 'design' (a verified parts list should come back) or 'no_design' (no catalog design can meet the request, so the agent should report it with report_infeasible, giving `reason`). Each requirement passes when the BOM holds at least min_qty (default 1) units from the category or from the listed parts; for over_budget no_design cases, the report's minimum_parts must cover the requirements and those units alone must exceed the budget; for not_in_catalog ones, the report's missing list must name one of missing_any. budget_usd is optional; without it the budget is read from the prompt the same way the API does.",
   "cases": [
     {
       "id": "robot-car-basic",
@@ -121,9 +121,9 @@
       ]
     },
     {
-      "id": "pir-motion-alarm",
+      "id": "pir-motion-detector",
       "tags": ["sensor", "wall-power"],
-      "prompt": "A motion-triggered alarm that uses a PIR sensor and an Arduino Nano, powered by a USB adapter.",
+      "prompt": "A doorway people counter: a PIR sensor read by an Arduino Nano, powered by a USB adapter. No display or sounder needed; the Nano just records detections.",
       "expect": "design",
       "requirements": [
         {"label": "Arduino Nano", "parts": ["arduino-nano"]},
@@ -173,6 +173,14 @@
       "requirements": [
         {"label": "12 MG996R servos", "parts": ["towerpro-mg996r"], "min_qty": 12}
       ]
+    },
+    {
+      "id": "pir-buzzer-alarm",
+      "tags": ["negative", "not-in-catalog", "sensor", "wall-power"],
+      "prompt": "A motion alarm that sounds a buzzer when a PIR sensor detects someone, controlled by an Arduino Nano and powered by a USB adapter.",
+      "expect": "no_design",
+      "reason": "not_in_catalog",
+      "missing_any": ["buzzer", "siren", "sounder", "speaker", "piezo", "alarm"]
     }
   ]
 }

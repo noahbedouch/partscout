@@ -40,11 +40,16 @@ class Case(BaseModel):
     # no_design only: the report_infeasible reason a correct answer gives.
     reason: Literal["over_budget", "not_in_catalog"] | None = None
     requirements: list[Requirement] = []
+    # not_in_catalog only: words, one of which the report's `missing` list must contain,
+    # so the agent is reporting the right absence (the buzzer, not the Arduino).
+    missing_any: list[str] = []
 
     @model_validator(mode="after")
     def _reason_matches_expect(self) -> "Case":
         if (self.reason is not None) != (self.expect == "no_design"):
             raise ValueError(f"case {self.id}: give a reason exactly when expect is no_design")
+        if bool(self.missing_any) != (self.reason == "not_in_catalog"):
+            raise ValueError(f"case {self.id}: give missing_any exactly for not_in_catalog")
         return self
 
     @property

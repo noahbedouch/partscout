@@ -1,0 +1,7 @@
+{
+  "reason": "not_in_catalog",
+  "explanation": "The catalog has the Arduino Nano, the HC-SR501 PIR sensor and a USB supply, but no buzzer or other sound output, so the alarm can't make a sound.",
+  "missing": [
+    "buzzer (active or passive piezo)"
+  ]
+}

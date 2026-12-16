@@ -8,6 +8,8 @@ A case passes when every check that applies to it passes:
   over_budget its minimum_parts cover the case's requirements, with only the
   requested quantities counted, and those alone cost more than the budget. Padding
   the list with optional parts or inflated counts can't prove a request impossible.
+  For not_in_catalog, the report's missing list names one of the case's missing_any
+  words, so it reports the right absence.
 - parts_exist: every BOM part id is in the catalog (the tools should make this
   impossible to fail; the check guards against that changing).
 - verified: re-running the verifier on the returned design finds no errors. This is
@@ -103,6 +105,13 @@ def _grade_report(case: Case, report: Infeasibility, catalog: Catalog) -> Grade:
         if budget is not None and not over:
             details.append(f"the requested parts cost ${cost:.2f}, within ${budget:.2f}")
         checks["evidence"] = not missing and over
+    elif report.reason == "not_in_catalog" and case.missing_any:
+        named = " ".join(report.missing).lower()
+        checks["evidence"] = any(word.lower() in named for word in case.missing_any)
+        if not checks["evidence"]:
+            details.append(
+                f"the report's missing list {report.missing} names none of {case.missing_any}"
+            )
     return Grade(checks=checks, details=details)
 
 

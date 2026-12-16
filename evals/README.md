@@ -5,8 +5,12 @@ This folder holds the test projects; the runner lives in `backend/evals/`.
 
 ## Cases
 
-`cases.json` has 15 projects: 13 that the catalog can satisfy (`expect: "design"`)
-and 2 that it can't, because the request is far over budget (`expect: "no_design"`).
+`cases.json` has 16 projects: 13 that the catalog can satisfy (`expect: "design"`)
+and 3 that it can't (`expect: "no_design"`): two far over budget, and one that needs a
+buzzer the catalog doesn't carry. A PIR motion project is on each side: a people counter
+that needs no output device, and an alarm that names a buzzer. (One earlier case asked
+for an "alarm" without naming a sounder, so a design and a not-in-catalog report were
+both defensible; live runs flipped between them.)
 Every case has the correct answer in `references/`: a hand-built design that passes
 the verifier (`<id>.json`), or an infeasibility report whose evidence holds
 (`<id>.infeasible.json`). The test suite re-checks these, so a catalog change that
@@ -26,7 +30,7 @@ check that applies passes:
 |---|---|
 | `outcome` | solvable cases return a design; `no_design` cases return an accepted `report_infeasible`. Giving up any other way (repeated rejections, iteration cap, refusal) fails, since the user gets no explanation |
 | `reason` | `no_design`: the report gives the case's reason (`over_budget` or `not_in_catalog`) |
-| `evidence` | `no_design`, over budget: the report's parts cover the case's requirements, and the requested quantities alone cost more than the budget, so padding the list can't prove a request impossible |
+| `evidence` | `no_design`, over budget: the report's parts cover the case's requirements, and the requested quantities alone cost more than the budget, so padding the list can't prove a request impossible. Not in catalog: the report's `missing` list names one of the case's `missing_any` words, so it reports the right absence |
 | `parts_exist` | every BOM part id is in the catalog |
 | `verified` | the verifier, re-run independently on the returned design, finds no errors |
 | `budget` | the BOM total, recomputed from catalog prices, is within budget. Catalog parts only: items the notes say to buy elsewhere (wire, chassis, chargers) aren't priced, so a real build costs more |
@@ -40,8 +44,8 @@ and verifier warnings.
 From `backend/`:
 
 ```sh
-uv run python -m evals.run                 # oracle: replays references, should be 15/15
-uv run python -m evals.run --mode null     # null: never answers, should be 0/15
+uv run python -m evals.run                 # oracle: replays references, should be 16/16
+uv run python -m evals.run --mode null     # null: never answers, should be 0/16
 uv run python -m evals.run --mode live --max-cost 0.25   # real model calls, costs money
 ```
 
