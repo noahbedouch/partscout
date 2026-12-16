@@ -123,6 +123,8 @@ def run_case(
         "cost_usd": cost,
         "latency_s": latency,
         "bom_total_usd": design.total_cost_usd if design else None,
+        # What bom_total_usd and the budget check include: priced catalog parts only.
+        "budget_scope": "catalog_parts",
         "budget_usd": case.effective_budget,
         "warnings": len(design.warnings) if design else None,
         "infeasible": report.model_dump() if report else None,
@@ -169,7 +171,7 @@ def run_suite(
         verdict = "PASS" if row["grade"]["pass"] else "FAIL"
         extra = f" ({row['failure_kind']})" if row["failure_kind"] else ""
         echo(
-            f"{verdict} {case.id}{extra}: {row['iterations']} calls, ${outcome.cost_usd:.4f}"
+            f"{verdict} {case.id}{extra}: {row['iterations']} calls, API ${outcome.cost_usd:.4f}"
             + (f" - {row['details'][0]}" if row["details"] else "")
         )
     suite.spent_usd = ledger.spent_usd
@@ -210,7 +212,7 @@ def summarize(suite: SuiteResult, *, run_id: str, mode: str, model: str) -> dict
         "failure_kinds": failures,
         "errors": len(suite.errors),
         "skipped": suite.skipped,
-        # Billed usage the responses reported, including errored attempts.
+        # API spend on model calls (not parts), including errored attempts.
         "cost_usd": round(suite.spent_usd, 6),
         "usage": {k: sum(r["usage"][k] for r in rows) for k in usage_keys},
         "mean_iterations": round(sum(r["iterations"] for r in rows) / n, 2) if n else 0,
@@ -303,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         f"\n{summary['passed']}/{summary['cases']} passed "
         f"({summary['pass_rate']:.0%}, 95% CI {lo:.0%}-{hi:.0%}) "
         f"[design {expect.get('design', '0/0')}, no_design {expect.get('no_design', '0/0')}], "
-        f"${summary['cost_usd']:.4f}, {summary['errors']} errors -> {out_dir}"
+        f"API spend ${summary['cost_usd']:.4f}, {summary['errors']} errors -> {out_dir}"
     )
     # 2 = incomplete (errors or skipped cases), so scripts can tell it apart from a
     # finished run; failed cases alone are a score, not a run failure.

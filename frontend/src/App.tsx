@@ -184,10 +184,16 @@ export default function App() {
                 })}
               </tbody>
             </table>
-            <p className="total">Total: {formatUsd(design.total_cost_usd)}</p>
+            <p className="total">Catalog parts total: {formatUsd(design.total_cost_usd)}</p>
+            <p className="stats">
+              Not included: anything the notes say to buy elsewhere, like wire, a chassis, or
+              a charger. If you don't already have those, your build may cost more.
+            </p>
             <p className="verified">
-              ✓ Passed verification: power, voltages, interfaces, logic levels, and budget
-              checked against catalog specs
+              ✓ Passed verification: power, voltages, interfaces, and logic levels checked
+              against catalog specs
+              {design.budget_usd !== null &&
+                `; catalog parts within your ${formatUsd(design.budget_usd)} budget`}
               {result.stats.rejected_submissions > 0 &&
                 ` (after ${result.stats.rejected_submissions} revision${
                   result.stats.rejected_submissions === 1 ? '' : 's'

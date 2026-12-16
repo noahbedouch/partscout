@@ -27,6 +27,7 @@ def check_budget(ctx: Context, budget_usd: float | None) -> None:
     top = ", ".join(f"{pid} ${cost:.2f}" for cost, pid in priciest)
     ctx.error(
         "budget",
-        f"total ${total:.2f} is ${total - budget_usd:.2f} over the ${budget_usd:.2f} budget; "
+        f"catalog parts total ${total:.2f}, ${total - budget_usd:.2f} over the "
+        f"${budget_usd:.2f} budget; "
         f"biggest costs: {top}",
     )

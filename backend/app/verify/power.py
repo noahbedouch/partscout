@@ -515,6 +515,8 @@ class PowerChecker:
             driver, motor = ctx.parts.get(s.provider), ctx.parts.get(s.consumer)
             if driver is None or motor is None:
                 continue
+            # Voltage first: it doesn't depend on the driver listing a current rating.
+            self._check_motor_voltage(driver, motor)
             attrs = driver.specs.attributes
             rated = attrs.get("max_current_per_channel_ma") or attrs.get("max_current_per_phase_ma")
             if not isinstance(rated, (int, float)):
@@ -541,7 +543,6 @@ class PowerChecker:
                     "driver_current",
                     f"{driver.id} needs a heatsink or fan to drive {motor.id} at {fmt_ma(typ)}",
                 )
-            self._check_motor_voltage(driver, motor)
 
     def _check_motor_voltage(self, driver: Part, motor: Part) -> None:
         if not motor.specs.power_inputs:
@@ -557,10 +558,12 @@ class PowerChecker:
             else:
                 lo, hi = e.output.min_v - drop, e.output.max_v - drop
             if hi > rating.max_v:
-                self.ctx.warn(
+                # Over-voltage damages parts, motors included: an error, like any other input.
+                self.ctx.error(
                     "motor_voltage",
-                    f"{motor.id} is rated {fmt_v(rating.min_v, rating.max_v)} but gets up to "
-                    f"{hi:g}V through {driver.id}; it will run hot and wear faster",
+                    f"voltage too high: {motor.id} is rated {fmt_v(rating.min_v, rating.max_v)} "
+                    f"but gets up to {hi:g}V through {driver.id} from {e.source.id}; power the "
+                    "driver's motor supply from a lower-voltage source or a regulator",
                 )
             elif lo < rating.min_v:
                 self.ctx.warn(

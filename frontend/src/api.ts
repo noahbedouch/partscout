@@ -75,7 +75,8 @@ export interface Design {
   output_settings: OutputSetting[]
   notes: string[]
   warnings: Issue[]
-  total_cost_usd: number
+  total_cost_usd: number // catalog parts only
+  budget_usd: number | null // the budget it was checked against, if any
 }
 
 export interface RunStats {

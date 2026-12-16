@@ -170,7 +170,8 @@ class Design(BaseModel):
     output_settings: list[OutputSetting] = []  # one per adjustable output in use
     notes: list[str] = []  # wiring notes from the agent
     warnings: list[Issue] = []  # verifier warnings (non-blocking)
-    total_cost_usd: float
+    total_cost_usd: float  # catalog parts only; notes may list other things to buy
+    budget_usd: float | None = None  # the budget it was checked against, if there was one
 
 
 class RunStats(BaseModel):

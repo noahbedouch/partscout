@@ -448,6 +448,7 @@ def _submit(
         output_settings=args.output_settings,
         notes=args.notes,
         total_cost_usd=round(total, 2),
+        budget_usd=budget_usd,
     )
     issues = verify_design(design, catalog, budget_usd)
     errors = [i for i in issues if i.severity == "error"]
@@ -464,7 +465,7 @@ def _submit(
         )
     design.warnings = warnings
     return ToolOutcome(
-        f"Design accepted and verified. Total ${design.total_cost_usd:.2f}.",
+        f"Design accepted and verified. Catalog parts total ${design.total_cost_usd:.2f}.",
         design=design,
         verified=True,
     )

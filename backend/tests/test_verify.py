@@ -42,6 +42,40 @@ def test_robot_car_passes(catalog: Catalog) -> None:
     assert checks(warnings) == {"voltage", "motor_voltage"}
 
 
+def lipo_car() -> dict[str, Any]:
+    """Robot car with its DRV8833 on a 2S LiPo (up to 8.4V) and the Pico on a 5V buck:
+    the 3-6V TT motors get the pack's full voltage. The design from the live eval."""
+    sub = robot_car()
+    sub["bom_lines"][3] = line("lipo-2s-2200-25c")
+    sub["bom_lines"].append(line("pololu-d24v22f5"))
+    sub["power_connections"] = [
+        power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "VIN"),
+        power("pololu-d24v22f5", "VOUT", "raspberry-pi-pico", "VSYS pin"),
+        power("lipo-2s-2200-25c", "Pack", "adafruit-drv8833", "VM (motor supply)"),
+    ]
+    return sub
+
+
+def test_motor_over_voltage_is_an_error(catalog: Catalog) -> None:
+    errors, _ = check(lipo_car(), catalog)
+    (err,) = [e for e in errors if e.check == "motor_voltage"]
+    assert "voltage too high" in err.message and "8.4V" in err.message
+
+
+def test_motor_voltage_is_checked_without_a_driver_current_rating(catalog: Catalog) -> None:
+    drv = catalog.get("adafruit-drv8833")
+    assert drv is not None
+    attrs = {
+        k: v
+        for k, v in drv.specs.attributes.items()
+        if k not in ("max_current_per_channel_ma", "peak_current_per_channel_ma")
+    }
+    unrated = drv.model_copy(update={"specs": drv.specs.model_copy(update={"attributes": attrs})})
+    parts = [unrated if p.id == drv.id else p for p in catalog.all()]
+    errors, _ = check(lipo_car(), Catalog(parts))
+    assert any(e.check == "motor_voltage" for e in errors)
+
+
 def test_quadruped_overloads_single_regulator(catalog: Catalog) -> None:
     errors, _ = check(quadruped(regulators=1), catalog)
     assert checks(errors) == {"power_current"}
@@ -112,9 +146,13 @@ def test_regulator_input_current_accounts_for_voltage_step_down(catalog: Catalog
 
 
 def buck_car(setting: float | None = 5.0, battery: str = "lipo-2s-2200-25c") -> dict[str, Any]:
-    """Robot car whose Pico runs from an LM2596 buck, set (or not) to `setting` volts."""
+    """Robot car whose Pico runs from an LM2596 buck, set (or not) to `setting` volts.
+    Its motors are 9V-rated gearmotors, so the battery can feed the driver directly."""
     out = "Pack" if battery.startswith("lipo") else "Cell"
     sub = robot_car()
+    gear = "pololu-micro-metal-gearmotor-100-1-hp"
+    sub["bom_lines"][2] = line(gear, 2)
+    sub["signal_connections"][1] = signal("adafruit-drv8833", gear, "dc_motor")
     sub["bom_lines"].append(line("lm2596-buck-module"))
     sub["bom_lines"][3] = line(battery)
     sub["power_connections"] = [
@@ -467,7 +505,7 @@ def test_5v_sensor_on_3v3_controller_needs_level_shifter(catalog: Catalog) -> No
         power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "VIN"),
         power("pololu-d24v22f5", "VOUT", "raspberry-pi-pico", "VSYS pin"),
         power("pololu-d24v22f5", "VOUT", "hc-sr04", "VCC"),
-        power("lipo-2s-2200-25c", "Pack", "adafruit-drv8833", "VM (motor supply)"),
+        power("pololu-d24v22f5", "VOUT", "adafruit-drv8833", "VM (motor supply)"),
     ]
     sub["signal_connections"].append(signal("raspberry-pi-pico", "hc-sr04", "gpio"))
     errors, _ = check(sub, catalog)
@@ -516,7 +554,8 @@ def test_duplicate_i2c_addresses_warn(catalog: Catalog) -> None:
 def test_over_budget(catalog: Catalog) -> None:
     errors, _ = check(quadruped(2), catalog, budget=100)
     budget = [e for e in errors if e.check == "budget"]
-    assert budget and "over the $100.00 budget" in budget[0].message
+    assert budget and "catalog parts total" in budget[0].message
+    assert "over the $100.00 budget" in budget[0].message
 
 
 @pytest.mark.parametrize(

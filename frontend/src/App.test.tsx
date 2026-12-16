@@ -75,6 +75,7 @@ describe('App', () => {
         notes: ['Power servos from a separate 5V supply.'],
         warnings: [{ check: 'i2c_address', severity: 'warning', message: 'Two sensors share 0x29' }],
         total_cost_usd: 12,
+        budget_usd: 50,
       },
       stats: {
         model: 'claude-haiku-5-5',
@@ -98,10 +99,14 @@ describe('App', () => {
 
     expect(await screen.findByText('Parts list')).toBeInTheDocument()
     expect(screen.getByText('cheap and light')).toBeInTheDocument()
-    expect(screen.getByText('Total: $12.00')).toBeInTheDocument()
+    expect(screen.getByText('Catalog parts total: $12.00')).toBeInTheDocument()
+    expect(screen.getByText(/Not included:/)).toBeInTheDocument()
     expect(screen.getByText('Power servos from a separate 5V supply.')).toBeInTheDocument()
     expect(screen.getByText(/3 model calls/)).toBeInTheDocument()
     expect(screen.getByText(/Passed verification/)).toHaveTextContent('after 1 revision')
+    expect(screen.getByText(/Passed verification/)).toHaveTextContent(
+      'catalog parts within your $50.00 budget',
+    )
     expect(screen.getByText('Two sensors share 0x29')).toBeInTheDocument()
     // Wiring uses catalog names where known, ids otherwise.
     expect(screen.getByText(/some-regulator #2 \(VOUT\)/)).toHaveTextContent(

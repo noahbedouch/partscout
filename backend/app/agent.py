@@ -40,7 +40,9 @@ exceeding its count; 5V-only and 3.3V-only parts can't share signals without a l
 shifter; servos and motors run through driver boards, not straight from logic pins. \
 With more than one unit of a supply (e.g. 2 regulators), set source_unit on each of its \
 power connections; each unit has its own current limit and one load unit can't draw from two.
-4. Respect the budget if one is given. Prefer cheaper parts when they meet the need.
+4. Respect the budget if one is given; it covers the catalog parts on the BOM. Prefer \
+cheaper parts when they meet the need. Don't state a total build cost in the notes: \
+items bought elsewhere aren't priced.
 5. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
 output_settings, and notes. Use the exact power input/output names from the catalog. Every \
 adjustable regulator output that feeds something needs an entry in output_settings; that \
@@ -98,7 +100,7 @@ def default_client() -> LLMClient:
 def _user_prompt(request: DesignRequest, budget_usd: float | None) -> str:
     prompt = f"Project: {request.prompt}"
     if budget_usd is not None:
-        prompt += f"\nBudget: ${budget_usd:.2f} total"
+        prompt += f"\nBudget: ${budget_usd:.2f} for the catalog parts"
     return prompt
 
 

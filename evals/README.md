@@ -29,7 +29,7 @@ check that applies passes:
 | `evidence` | `no_design`, over budget: the report's parts cover the case's requirements, and the requested quantities alone cost more than the budget, so padding the list can't prove a request impossible |
 | `parts_exist` | every BOM part id is in the catalog |
 | `verified` | the verifier, re-run independently on the returned design, finds no errors |
-| `budget` | the BOM total, recomputed from catalog prices, is within budget |
+| `budget` | the BOM total, recomputed from catalog prices, is within budget. Catalog parts only: items the notes say to buy elsewhere (wire, chassis, chargers) aren't priced, so a real build costs more |
 | `requirements` | the BOM has what the prompt asked for (e.g. 12 servos, a USB supply) |
 
 Each row also records calls, tool calls, rejected submissions, tokens, cost, latency,

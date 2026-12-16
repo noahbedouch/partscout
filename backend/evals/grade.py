@@ -13,7 +13,8 @@ A case passes when every check that applies to it passes:
 - verified: re-running the verifier on the returned design finds no errors. This is
   independent of the agent loop's own check, so it catches a design that slipped past.
 - budget: the BOM total, recomputed here from catalog prices, is within the case's
-  budget when it has one.
+  budget when it has one. Only catalog parts count: things the notes say to buy
+  elsewhere (wire, chassis, chargers) have no price, so the real build costs more.
 - requirements: each case requirement is met (see cases.Requirement).
 """
 
@@ -165,7 +166,7 @@ def grade(
     if budget is not None:
         checks["budget"] = total <= budget + 1e-9
         if not checks["budget"]:
-            details.append(f"total ${total:.2f} is over the ${budget:.2f} budget")
+            details.append(f"catalog parts total ${total:.2f} is over the ${budget:.2f} budget")
 
     missing = _missing(case, [(b.part_id, b.quantity) for b in design.bom_lines], catalog)
     if case.requirements:
