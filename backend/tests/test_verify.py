@@ -672,6 +672,8 @@ def test_power_steps_show_the_output_setting(catalog: Catalog) -> None:
         "Tie the 3.3V outputs together.",
         "Connect both regulator outputs to the same V+ terminal.",
         "To avoid brownouts, wire both regulators in parallel.",
+        "Wire the 5V buck in parallel with the second regulator.",
+        "Put the two battery packs in parallel for longer runtime.",
     ],
 )
 def test_notes_cant_join_supply_outputs(catalog: Catalog, note: str) -> None:
@@ -691,6 +693,9 @@ def test_notes_cant_join_supply_outputs(catalog: Catalog, note: str) -> None:
         "Connect the battery to both regulators' inputs.",
         "Tie the grounds of both 5V regulators together.",
         "Never connect their outputs together.",
+        # Verbatim from live eval 26ed67: loads sharing one supply, not joined supplies.
+        "The sensors are powered from the adapter's 5V output in parallel with the Uno.",
+        "The Pico and the sensor are wired in parallel on regulator 1's output.",
     ],
 )
 def test_notes_may_tie_grounds(catalog: Catalog, note: str) -> None:

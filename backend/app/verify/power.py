@@ -49,6 +49,15 @@ MIN_RUNTIME_MINUTES = 15
 # heuristic, checked per clause; the dependable wiring is the generated power_steps.
 CLAUSE_BREAK = re.compile(r"(?<!\d)\.|\.(?!\d)|[;()\n]")  # keeps "3.3V" whole
 PARALLEL = re.compile(r"\bparallel\b", re.IGNORECASE)
+# "in parallel" joins supplies only when the clause names more than one: plural supplies
+# or outputs ("both regulators in parallel"), or one supply paralleled with another ("the
+# buck in parallel with the UBEC"). "Powered from the 5V output in parallel with the Uno"
+# is loads sharing one supply, which the connections already check.
+SEVERAL_SUPPLIES = re.compile(
+    r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries|outputs|rails)\b"
+    r"|\bparallel\s+with\b[^,;]*?\b(?:regulator|buck|supply|ubec|pack|battery|output|rail)s?\b",
+    re.IGNORECASE,
+)
 TOGETHER = re.compile(
     r"\b(?:tie|tied|ties|tying|connect\w*|wire[ds]?|join\w*|combin\w*|bridg\w*|merg\w*|"
     r"short\w*)\b.*\b(?:together\b|same\s+(?:rail|terminal|header|bus|node|v\+))",
@@ -108,7 +117,9 @@ def joins_supplies(clause: str) -> bool:
     """Does this clause tell the builder to join power outputs together?"""
     if not SUPPLY_WORDS.search(clause) or NEGATION.search(clause):
         return False
-    if PARALLEL.search(clause) or JOIN_OUTPUTS.search(clause):
+    if PARALLEL.search(clause) and SEVERAL_SUPPLIES.search(clause):
+        return True
+    if JOIN_OUTPUTS.search(clause):
         return True
     if TOGETHER.search(clause):
         # "Tie all the grounds together" is good practice; it's only pooling when the
