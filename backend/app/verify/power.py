@@ -77,8 +77,17 @@ RAIL_UNUSED = re.compile(
     r"|\bnot\s+(?:be\s+)?(?:used|connected|wired|powered|fed)\b(?!\s+(?:directly|straight))"
     r"|\b(?:nothing|no\s+(?:wires?|power|supply|connection))\b[^.;]*?"
     r"\b(?:to|on|into|connects?|connected|goes)\b"
-    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via)\b",
+    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via)\b"
+    # "do not connect anything to the V+ terminal", but not "don't power them directly".
+    r"|\b(?:do not|don't|never|must not|should not|shouldn't)\s+(?:\w+\s+){0,3}?"
+    r"(?:connect|wire|plug|feed|power|attach|run|put)\w*\b(?!.*\b(?:directly|straight)\b)",
     re.IGNORECASE,
+)
+# Where a clause turns to another subject: "leave unused channels disconnected | while
+# powering servos through the V+ terminal". Unused-wording counts only in the fragment
+# that names the rail.
+FRAGMENT_BREAK = re.compile(
+    r",|\b(?:while|whereas|but|and|because|since|so|then|instead)\b", re.IGNORECASE
 )
 PLURAL_SUPPLIES = re.compile(
     r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries)\b", re.IGNORECASE
@@ -302,7 +311,14 @@ class PowerChecker:
                 for clause in CLAUSE_BREAK.split(note):
                     if not (any(n in clause.lower() for n in names) and RAIL_WORDS.search(clause)):
                         continue
-                    says_unused = bool(RAIL_UNUSED.search(clause))
+                    rail_bits = [f for f in FRAGMENT_BREAK.split(clause) if RAIL_WORDS.search(f)]
+                    # Every mention of the rail says it stays empty. (A fragment can lose
+                    # the rail word to the split; then fall back to the whole clause.)
+                    says_unused = (
+                        all(RAIL_UNUSED.search(f) for f in rail_bits)
+                        if rail_bits
+                        else bool(RAIL_UNUSED.search(clause))
+                    )
                     if not used and says_unused:
                         continue
                     if not used:

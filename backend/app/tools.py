@@ -207,7 +207,10 @@ TOOLS: list[dict[str, Any]] = [
                             "quantity": {
                                 "type": "integer",
                                 "minimum": 1,
-                                "description": "Consumer units served. Omit for all of them.",
+                                "description": (
+                                    "Consumer units served, not pins: each unit gets the "
+                                    "count it requires. Omit for all of them."
+                                ),
                             },
                         },
                         "required": ["provider", "consumer", "interface"],

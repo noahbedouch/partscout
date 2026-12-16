@@ -40,10 +40,14 @@ def check_signals(ctx: Context) -> None:
         if c.quantity is not None and c.quantity > ctx.qty[consumer.id]:
             ctx.error(
                 "signal_wiring",
-                f"{c.provider} -> {c.consumer} {c.interface.value} serves {c.quantity} "
-                f"{consumer.id} but the BOM has only {ctx.qty[consumer.id]}",
+                f"{c.provider} -> {c.consumer} {c.interface.value} has quantity {c.quantity} "
+                f"but the BOM has only {ctx.qty[consumer.id]} {consumer.id}; quantity counts "
+                f"units of {consumer.id}, not pins (each unit already gets the "
+                f"{required(consumer, c.interface)} it requires)",
             )
-            continue
+            # Check the rest as if it served every unit, so one mistake isn't reported
+            # again as missing or over-allocated connections.
+            c = c.model_copy(update={"quantity": ctx.qty[consumer.id]})
         if required(consumer, c.interface) == 0:
             ctx.warn(
                 "signal_wiring",

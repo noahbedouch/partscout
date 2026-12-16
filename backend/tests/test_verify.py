@@ -763,6 +763,7 @@ def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> No
         "Leave the PCA9685's V+ terminal block unconnected.",
         "Nothing connects to the PCA9685 servo terminal; the servos get power elsewhere.",
         "The servos are not powered through the PCA9685's V+ rail.",
+        "Do not connect anything to the PCA9685 V+ terminal.",
     ],
 )
 def test_note_saying_an_unused_rail_is_unused_is_fine(catalog: Catalog, note: str) -> None:
@@ -779,6 +780,32 @@ def test_note_saying_servos_are_not_powered_directly_routes_through_the_rail(
     sub["notes"] = ["The servos are not powered directly but through the PCA9685's V+ terminal."]
     errors, _ = check(sub, catalog)
     assert any("no power connection uses that rail" in e.message for e in errors)
+
+
+ROUTED_WITH_OTHER_UNUSED_WORDS = (
+    "Leave unused channels disconnected while powering servos through the PCA9685 V+ terminal."
+)
+
+
+def test_unused_words_about_something_else_still_route_through_the_rail(
+    catalog: Catalog,
+) -> None:
+    # "unused" is about the channels: the note sends servo power through the rail.
+    sub = quadruped(2)
+    sub["notes"] = [ROUTED_WITH_OTHER_UNUSED_WORDS]
+    errors, _ = check(sub, catalog)
+    assert any("no power connection uses that rail" in e.message for e in errors)
+    sub = rail_quad(2)
+    sub["notes"] = [ROUTED_WITH_OTHER_UNUSED_WORDS]
+    errors, _ = check(sub, catalog)
+    assert errors == []
+
+
+def test_prohibition_on_the_rail_contradicts_a_used_rail(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["notes"] = ["Do not connect anything to the PCA9685 V+ terminal."]
+    errors, _ = check(sub, catalog)
+    assert any("your power connections do use that rail" in e.message for e in errors)
 
 
 def test_note_calling_a_used_rail_unused_is_an_error(catalog: Catalog) -> None:
@@ -1015,7 +1042,11 @@ def test_merged_rows_serving_more_units_than_the_bom_is_an_error(catalog: Catalo
         ]
     )
     errors, _ = check(sub, catalog)
-    assert any("serves 3 adafruit-drv8833 but the BOM has only 2" in e.message for e in errors)
+    assert [e.message for e in errors] == [
+        "raspberry-pi-pico -> adafruit-drv8833 pwm has quantity 3 but the BOM has only 2 "
+        "adafruit-drv8833; quantity counts units of adafruit-drv8833, not pins (each unit "
+        "already gets the 4 it requires)"
+    ]
 
 
 def test_units_served_by_several_providers_more_than_once_is_an_error(catalog: Catalog) -> None:
