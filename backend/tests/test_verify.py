@@ -1173,3 +1173,45 @@ def test_load_at_an_estimated_limit_passes_with_a_margin_warning(catalog: Catalo
     assert errors == []
     expected = f"'{RAIL}' peaks at 5.00A, 100% of an estimated 5.00A"
     assert any(expected in w.message for w in warnings)
+
+
+# ---- misnamed connections ----------------------------------------------------------
+
+
+def test_misnamed_input_is_one_error(catalog: Catalog) -> None:
+    # Live eval e70049: a regulator wired to 'IN+' (an LM2596 name) instead of 'VIN'.
+    sub = lipo_car()
+    sub["power_connections"][0] = power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "IN+")
+    errors, _ = check(sub, catalog)
+    wiring = [e.message for e in errors if e.check in ("power_wiring", "power_missing")]
+    assert wiring == ["pololu-d24v22f5 has no power input 'IN+'; its inputs are ['VIN']"]
+
+
+def test_misnamed_output_is_one_error(catalog: Catalog) -> None:
+    sub = lipo_car()
+    sub["power_connections"][1] = power(
+        "pololu-d24v22f5", "5V OUT", "raspberry-pi-pico", "VSYS pin"
+    )
+    errors, _ = check(sub, catalog)
+    wiring = [e.message for e in errors if e.check in ("power_wiring", "power_missing")]
+    assert wiring == ["pololu-d24v22f5 has no power output '5V OUT'; its outputs are ['VOUT']"]
+
+
+def test_misnamed_rail_feed_is_one_error(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    assert sub["power_connections"][1]["load_input"] == VPLUS
+    sub["power_connections"][1] = power(
+        "pololu-d36v50f5", "VOUT", "adafruit-pca9685", "V+", 1, unit=1
+    )
+    errors, _ = check(sub, catalog)
+    assert [e.check for e in errors] == ["power_wiring"]
+
+
+def test_misnamed_input_still_leaves_other_parts_unpowered(catalog: Catalog) -> None:
+    # The typo excuses only the part it was aimed at.
+    sub = lipo_car()
+    sub["power_connections"][0] = power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "IN+")
+    sub["power_connections"].pop(2)  # the DRV8833 motor supply, really missing
+    errors, _ = check(sub, catalog)
+    assert any("adafruit-drv8833 have no power connection" in e.message for e in errors)
+    assert not any("pololu-d24v22f5 have no power connection" in e.message for e in errors)

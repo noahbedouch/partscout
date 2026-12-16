@@ -172,6 +172,10 @@ class PowerChecker:
         # as wiring, so the same mistake isn't reported again as unpowered parts or an
         # unused rail.
         self.unassigned: list[Edge] = []
+        # Connections already rejected for naming an output or input the part doesn't
+        # have: (load id, load input if it exists, units). Coverage counts them as
+        # attempted feeds, so a typo isn't reported again as an unpowered part.
+        self.misnamed: list[tuple[str, PowerInput | None, int]] = []
         # (source id, output name, unit) -> volts that output runs at
         self.set_voltage: dict[tuple[str, str, int], float] = {}
         self._output_load: dict[tuple[str, str, int], Draw] = {}
@@ -191,6 +195,10 @@ class PowerChecker:
                 ctx.error("power_wiring", f"power connection uses {missing!r}, not on the BOM")
                 continue
             output = find_output(source, c.source_output)
+            inp = find_input(load, c.load_input)
+            if output is None or inp is None:
+                units = c.quantity or ctx.qty[load.id]
+                self.misnamed.append((load.id, inp, units))
             if output is None:
                 names = [o.name for o in source.specs.power_outputs]
                 ctx.error(
@@ -199,7 +207,6 @@ class PowerChecker:
                     + (f"; its outputs are {names}" if names else "; it can't supply power"),
                 )
                 continue
-            inp = find_input(load, c.load_input)
             if inp is None:
                 names = [i.name for i in load.specs.power_inputs]
                 ctx.error(
@@ -547,6 +554,15 @@ class PowerChecker:
         for e in self.wiring:
             k = (e.load.id, e.input.name)
             fed[k] = fed.get(k, 0) + self.units(e)
+        # Misnamed connections: by input when the input name was right (only the source
+        # output was wrong), else as attempts on the part whose input is unknown.
+        attempted: dict[tuple[str, str], int] = {}
+        unknown_input: dict[str, int] = {}
+        for load_id, inp, units in self.misnamed:
+            if inp is not None:
+                attempted[(load_id, inp.name)] = attempted.get((load_id, inp.name), 0) + units
+            else:
+                unknown_input[load_id] = unknown_input.get(load_id, 0) + units
         for pid, part in ctx.parts.items():
             inputs = part.specs.power_inputs
             if not inputs or is_driven(part):
@@ -554,28 +570,38 @@ class PowerChecker:
             need = ctx.qty[pid]
             if part.specs.power_inputs_any_of or len(inputs) == 1:
                 got = sum(fed.get((pid, i.name), 0) for i in inputs)
+                tried = unknown_input.get(pid, 0) + sum(
+                    attempted.get((pid, i.name), 0) for i in inputs
+                )
                 if got > need:
                     ctx.error(
                         "power_excess",
                         f"{got} power feeds for {need} {pid}: each unit must be fed exactly "
                         "once (one input, one supply), or its current gets counted twice",
                     )
-                elif got < need:
+                elif got + tried < need:
                     options = ", ".join(f"'{i.name}' {fmt_v(i.min_v, i.max_v)}" for i in inputs)
                     ctx.error(
                         "power_missing",
-                        f"{need - got} of {need} {pid} have no power connection "
+                        f"{need - got - tried} of {need} {pid} have no power connection "
                         f"(connect one of: {options})",
                     )
             else:
+                # A misnamed input on a multi-input part could have meant any of them;
+                # let each such attempt excuse one required input that comes up short.
+                excuse = unknown_input.get(pid, 0)
                 for i in inputs:
                     got = fed.get((pid, i.name), 0)
+                    tried = attempted.get((pid, i.name), 0)
                     rail_units = {
                         e.source_unit
                         for e in self.wiring
                         if e.source.id == pid and e.output.fed_by == i.name
                     }
+                    short_after_typos = got + tried + unknown_input.get(pid, 0) < need
                     if i.optional and rail_units and need > 1 and 0 < got < need:
+                        if not short_after_typos:
+                            continue
                         # Connections can't say which unit a feed reaches, so with several
                         # units and their pass-through outputs in use, feed every unit.
                         ctx.error(
@@ -592,7 +618,7 @@ class PowerChecker:
                             for e in self.wiring
                             if e.source.id == pid and e.output.fed_by == i.name
                         ]
-                        if used:
+                        if used and not (tried or unknown_input.get(pid)):
                             ctx.error(
                                 "power_missing",
                                 f"{pid} '{used[0]}' carries power from its input '{i.name}' "
@@ -607,6 +633,11 @@ class PowerChecker:
                             "feed each unit's input exactly once",
                         )
                     elif got < need and not i.optional:
+                        if got + tried >= need:
+                            continue
+                        if excuse >= need - got:
+                            excuse -= need - got
+                            continue
                         ctx.error(
                             "power_missing",
                             f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
