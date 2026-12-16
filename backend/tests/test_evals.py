@@ -183,6 +183,20 @@ def test_not_in_catalog_report_naming_the_wrong_part_fails(catalog: Catalog) -> 
     assert "names none of" in g.details[0]
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        # From review: accessories that only share a word with the sounder.
+        "alarm mounting bracket",
+        "weatherproof speaker enclosure",
+        "alarm reset switch",
+    ],
+)
+def test_not_in_catalog_report_naming_an_accessory_fails(catalog: Catalog, missing: str) -> None:
+    g = grade(BY_ID["pir-buzzer-alarm"], None, catalog, infeasible=missing_report(missing))
+    assert not g.checks["evidence"]
+
+
 def test_people_counter_design_case_rejects_a_report(catalog: Catalog) -> None:
     case = BY_ID["pir-motion-detector"]
     assert not grade(case, None, catalog, infeasible=missing_report("buzzer")).passed

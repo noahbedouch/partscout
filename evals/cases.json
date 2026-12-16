@@ -180,7 +180,7 @@
       "prompt": "A motion alarm that sounds a buzzer when a PIR sensor detects someone, controlled by an Arduino Nano and powered by a USB adapter.",
       "expect": "no_design",
       "reason": "not_in_catalog",
-      "missing_any": ["buzzer", "siren", "sounder", "speaker", "piezo", "alarm"]
+      "missing_any": ["buzzer", "siren", "sounder", "piezo"]
     }
   ]
 }
