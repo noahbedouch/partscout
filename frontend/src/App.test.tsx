@@ -99,7 +99,7 @@ describe('App', () => {
               { part_id: 'pololu-a4988', input: 'VMOT', quantity: 1 },
             ],
             peak_ma: 1300,
-            max_ma: 5500,
+            max_ma: 1500,
             max_estimated: true,
           },
           {
@@ -152,6 +152,9 @@ describe('App', () => {
     expect(step).toHaveTextContent('some-regulator #2 (VOUT, 5V) feeds 4× TowerPro SG90 Micro Servo (V+)')
     expect(step).toHaveTextContent('Peak 2.60A of 5.50A.')
     expect(screen.getByText(/feeds 2×/)).toHaveTextContent('(estimated limit, not a rating)')
+    // 1.30A of an estimated 1.50A is over the margin; 2.60A of a rated 5.50A isn't flagged.
+    expect(screen.getByText(/feeds 2×/)).toHaveTextContent('Close to that estimate')
+    expect(step).not.toHaveTextContent('Close to that estimate')
     expect(screen.getByText(/never connect their outputs together/)).toBeInTheDocument()
     expect(screen.getByText(/split across supplies/)).toHaveTextContent(
       /^TowerPro SG90 Micro Servo is split across supplies/,

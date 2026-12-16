@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type DesignResult, type Infeasibility, type Part, type RunStats } from './api'
 
 const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
+// Matches the verifier's ESTIMATE_MARGIN: a peak above this share of an estimated limit
+// is flagged as close to it.
+const ESTIMATE_MARGIN = 0.8
 
 function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`
@@ -261,6 +264,9 @@ export default function App() {
                         .join(', ')}
                       . Peak {formatAmps(s.peak_ma)} of {formatAmps(s.max_ma)}
                       {s.max_estimated ? ' (estimated limit, not a rating)' : ''}.
+                      {s.max_estimated && s.peak_ma > ESTIMATE_MARGIN * s.max_ma
+                        ? ' Close to that estimate: consider splitting the load.'
+                        : ''}
                     </li>
                   ))}
                 </ul>

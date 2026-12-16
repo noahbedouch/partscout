@@ -122,6 +122,10 @@ SET_TO_VOLTS = re.compile(
     r"\b(?:set|adjust|trim|dial|tune)\w*\b[^.;]*?\bto\s+\d+(?:\.\d+)?\s*v\b", re.IGNORECASE
 )
 USABLE_BATTERY_FRACTION = 0.8
+# Share of an estimated (unrated) current limit a peak can reach before it's flagged as
+# too close. Peaks already assume every motor and servo stalls at once, so this warns
+# rather than rejects.
+ESTIMATE_MARGIN = 0.8
 
 
 @dataclass
@@ -703,18 +707,23 @@ class PowerChecker:
 
     def check_current(self) -> None:
         outputs = {e.key: (e.source, e.output) for e in self.edges}
-        estimated = {(s.id, o.name): o for s, o in outputs.values() if o.current_estimated}
-        for (pid, name), out in sorted(estimated.items()):
-            self.ctx.warn(
-                "power_current",
-                f"{pid} '{name}' is checked against an estimated {fmt_ma(out.max_current_ma)} "
-                "limit, not a manufacturer rating; keep the load well under it",
-            )
+        # (part id, output name) of estimated outputs that got a specific near-limit
+        # warning, so the generic "this is an estimate" note isn't repeated for them.
+        near: set[tuple[str, str]] = set()
         for key, (source, out) in outputs.items():
             unit = key[2]
             load = self.output_load(source, out, unit, frozenset())
             capacity = out.max_current_ma
             if load.peak <= capacity:
+                if out.current_estimated and load.peak > ESTIMATE_MARGIN * capacity:
+                    near.add((source.id, out.name))
+                    self.ctx.warn(
+                        "power_current",
+                        f"{self.name(source, unit)} '{out.name}' peaks at {fmt_ma(load.peak)}, "
+                        f"{load.peak / capacity:.0%} of an estimated {fmt_ma(capacity)} limit "
+                        "that isn't a manufacturer rating; there's little margin, so consider "
+                        "splitting the load across more units or supplies",
+                    )
                 continue
             contributors = []
             for e in self.edges:
@@ -731,6 +740,15 @@ class PowerChecker:
                 "Use a higher-current source, or add more units and split the loads between "
                 "them with source_unit.",
             )
+        estimated = {(s.id, o.name): o for s, o in outputs.values() if o.current_estimated}
+        for (pid, name), out in sorted(estimated.items()):
+            if (pid, name) not in near:
+                self.ctx.warn(
+                    "power_current",
+                    f"{pid} '{name}' is checked against an estimated "
+                    f"{fmt_ma(out.max_current_ma)} limit, not a manufacturer rating; keep the "
+                    "load well under it",
+                )
 
     def check_battery_runtime(self) -> None:
         for pid, part in self.ctx.parts.items():

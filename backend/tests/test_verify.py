@@ -741,7 +741,15 @@ def rail_quad(boards: int = 2) -> dict[str, Any]:
 def test_two_boards_each_on_their_own_regulator_pass(catalog: Catalog) -> None:
     errors, warnings = check(rail_quad(2), catalog)
     assert errors == []
-    assert any("estimated 5.00A limit" in w.message for w in warnings)
+    # Six MG90Ss stalling at once is 4.2A, 84% of the rail's estimated 5A: flagged per
+    # board, with no generic estimate note on top.
+    rail_notes = [w.message for w in warnings if RAIL in w.message]
+    assert rail_notes == [
+        f"adafruit-pca9685 #{n} '{RAIL}' peaks at 4.20A, 84% of an estimated 5.00A limit that "
+        "isn't a manufacturer rating; there's little margin, so consider splitting the load "
+        "across more units or supplies"
+        for n in (1, 2)
+    ]
     steps = power_steps(build(rail_quad(2), catalog), catalog)
     rails = [st for st in steps if st.source_output == RAIL]
     assert [(st.source_unit, st.voltage, st.peak_ma, st.max_estimated) for st in rails] == [
@@ -1130,3 +1138,33 @@ def test_units_served_by_several_providers_more_than_once_is_an_error(catalog: C
     sub["signal_connections"].append(signal("raspberry-pi-pico", "towerpro-mg90s", "pwm", 1))
     errors, _ = check(sub, catalog)
     assert any("give pwm to 13 towerpro-mg90s but the BOM has 12" in e.message for e in errors)
+
+
+def test_load_well_under_an_estimated_limit_gets_only_the_estimate_note(
+    catalog: Catalog,
+) -> None:
+    # Two SG90s on the rail peak at 1.3A, 26% of the estimate.
+    errors, warnings = check(pan_tilt(("raspberry-pi-zero-2-w", "3.3V pin")), catalog)
+    assert errors == []
+    current = [w.message for w in warnings if w.check == "power_current"]
+    assert f"adafruit-pca9685 '{RAIL}' is checked against an estimated 5.00A limit" in " ".join(
+        current
+    )
+    assert not any("little margin" in m for m in current)
+
+
+def test_load_at_an_estimated_limit_passes_with_a_margin_warning(catalog: Catalog) -> None:
+    # Live eval 40e687's robot arm: two MG996Rs (2.5A stall each) on one board, 5A of 5A.
+    sub = pan_tilt(("raspberry-pi-zero-2-w", "3.3V pin"))
+    sub["bom_lines"][3] = line("towerpro-mg996r", 2)
+    sub["bom_lines"] += [line("pololu-d36v50f5"), line("lipo-2s-2200-25c")]
+    sub["power_connections"][2:] = [
+        power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
+        power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS),
+        power("adafruit-pca9685", RAIL, "towerpro-mg996r", "V+", 2),
+    ]
+    sub["signal_connections"][1] = signal("adafruit-pca9685", "towerpro-mg996r", "pwm", 2)
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    expected = f"'{RAIL}' peaks at 5.00A, 100% of an estimated 5.00A"
+    assert any(expected in w.message for w in warnings)
