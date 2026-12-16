@@ -111,18 +111,118 @@ def test_regulator_input_current_accounts_for_voltage_step_down(catalog: Catalog
     assert battery_load.peak == pytest.approx(regulator_out * 5.0 / (6.4 * 0.9) + 2 * 2)
 
 
-def test_adjustable_regulator_gets_a_set_point(catalog: Catalog) -> None:
+def buck_car(setting: float | None = 5.0, battery: str = "lipo-2s-2200-25c") -> dict[str, Any]:
+    """Robot car whose Pico runs from an LM2596 buck, set (or not) to `setting` volts."""
+    out = "Pack" if battery.startswith("lipo") else "Cell"
     sub = robot_car()
     sub["bom_lines"].append(line("lm2596-buck-module"))
-    sub["bom_lines"][3] = line("lipo-2s-2200-25c")
+    sub["bom_lines"][3] = line(battery)
     sub["power_connections"] = [
-        power("lipo-2s-2200-25c", "Pack", "lm2596-buck-module", "IN+"),
+        power(battery, out, "lm2596-buck-module", "IN+"),
         power("lm2596-buck-module", "OUT+ (adjustable)", "raspberry-pi-pico", "VSYS pin"),
+        power(battery, out, "adafruit-drv8833", "VM (motor supply)"),
+    ]
+    if setting is not None:
+        sub["output_settings"] = [
+            {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": setting}
+        ]
+    return sub
+
+
+def test_adjustable_regulator_needs_an_output_setting(catalog: Catalog) -> None:
+    errors, _ = check(buck_car(None), catalog)
+    assert [e.check for e in errors] == ["output_setting"]
+    assert "between 1.8V and 5.5V" in errors[0].message
+
+
+def test_output_setting_is_the_voltage_checked(catalog: Catalog) -> None:
+    errors, warnings = check(buck_car(5.0), catalog)
+    assert errors == []
+    # 5.0V + 1.5V dropout = 6.5V: fine at 7.4V nominal, short when the 2S pack hits 6.4V.
+    assert any("drops below 5V" in w.message for w in warnings)
+
+
+def test_output_setting_outside_load_range_is_an_error(catalog: Catalog) -> None:
+    errors, _ = check(buck_car(6.0), catalog)
+    assert any("voltage too high" in e.message and "set to 6V" in e.message for e in errors)
+
+
+def test_output_setting_needs_dropout_headroom(catalog: Catalog) -> None:
+    # 3.3V + 1.5V dropout = 4.8V, more than a 3.6V Li-ion cell gives.
+    errors, _ = check(buck_car(3.3, battery="samsung-18650-25r"), catalog)
+    assert any("can't output 3.3V" in e.message for e in errors)
+
+
+def test_output_setting_for_an_unused_output_is_an_error(catalog: Catalog) -> None:
+    sub = buck_car(5.0)
+    sub["power_connections"] = [
+        c for c in sub["power_connections"] if c["source"] != "lm2596-buck-module"
+    ]
+    sub["power_connections"].append(
+        power("lipo-2s-2200-25c", "Pack", "raspberry-pi-pico", "VSYS pin")
+    )
+    errors, _ = check(sub, catalog)
+    assert any("feeds nothing" in e.message for e in errors)
+
+
+def test_headroom_uses_an_upstream_regulators_setting(catalog: Catalog) -> None:
+    # LM2596 #1 set to 5V feeds LM2596 #2 set to 4V: 4V + 1.5V dropout needs 5.5V.
+    sub = buck_car(5.0)
+    sub["bom_lines"][-1] = line("lm2596-buck-module", 2)
+    sub["power_connections"] = [
+        power("lipo-2s-2200-25c", "Pack", "lm2596-buck-module", "IN+", 1, unit=None),
+        power("lm2596-buck-module", "OUT+ (adjustable)", "lm2596-buck-module", "IN+", 1, unit=1),
+        power("lm2596-buck-module", "OUT+ (adjustable)", "raspberry-pi-pico", "VSYS pin", unit=2),
         power("lipo-2s-2200-25c", "Pack", "adafruit-drv8833", "VM (motor supply)"),
     ]
-    errors, warnings = check(sub, catalog)
+    sub["output_settings"] = [
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 5.0, "unit": 1},
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 4.0, "unit": 2},
+    ]
+    errors, _ = check(sub, catalog)
+    assert any(
+        "can't output 4V from lm2596-buck-module #1 (set to 5V)" in e.message for e in errors
+    )
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Set the LM2596 trim pot to 5.5V with a multimeter before connecting.",
+        "Set the regulator to 5.5V first.",
+        "Adjust it to 5 V before wiring.",  # even the verified value: settings are the one source
+    ],
+)
+def test_notes_cant_give_voltages_to_set(catalog: Catalog, note: str) -> None:
+    sub = buck_car(5.0)
+    sub["notes"] = [note]
+    errors, _ = check(sub, catalog)
+    assert any("belong only in output_settings" in e.message for e in errors)
+
+
+def test_notes_may_mention_other_voltages(catalog: Catalog) -> None:
+    sub = buck_car(5.0)
+    sub["notes"] = ["The LM2596 runs from the 7.4V pack; connect the Pico to its output."]
+    errors, _ = check(sub, catalog)
     assert errors == []
-    assert any("set adjustable lm2596-buck-module output to 5.5V" in w.message for w in warnings)
+
+
+def test_output_setting_on_a_fixed_regulator_is_an_error(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["output_settings"] = [{"part_id": "pololu-d36v50f5", "output": "VOUT", "voltage": 5.0}]
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "output_setting" and "fixed" in e.message for e in errors)
+
+
+def test_output_setting_outside_regulator_range_or_units(catalog: Catalog) -> None:
+    sub = buck_car(None)
+    sub["output_settings"] = [
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 40},
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 5, "unit": 2},
+    ]
+    errors, _ = check(sub, catalog)
+    messages = " ".join(e.message for e in errors)
+    assert "not 40V" in messages and "unit 2" in messages
 
 
 def test_adjustable_regulator_with_incompatible_loads(catalog: Catalog) -> None:

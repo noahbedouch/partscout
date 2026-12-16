@@ -53,6 +53,13 @@ export interface SignalConnection {
   quantity: number | null
 }
 
+export interface OutputSetting {
+  part_id: string
+  output: string
+  voltage: number
+  unit: number | null
+}
+
 export interface Issue {
   check: string
   severity: 'error' | 'warning'
@@ -65,6 +72,7 @@ export interface Design {
   bom_lines: BOMLine[]
   power_connections: PowerConnection[]
   signal_connections: SignalConnection[]
+  output_settings: OutputSetting[]
   notes: string[]
   warnings: Issue[]
   total_cost_usd: number
@@ -82,8 +90,24 @@ export interface RunStats {
   verification_rounds: number
 }
 
+export interface PartQuantity {
+  part_id: string
+  quantity: number
+}
+
+export interface Infeasibility {
+  reason: 'over_budget' | 'not_in_catalog'
+  explanation: string
+  minimum_parts: PartQuantity[]
+  minimum_cost_usd: number | null
+  budget_usd: number | null
+  missing: string[]
+}
+
+// Exactly one of design and infeasible is set.
 export interface DesignResult {
-  design: Design
+  design: Design | null
+  infeasible: Infeasibility | null
   stats: RunStats
 }
 

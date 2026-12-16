@@ -2,10 +2,13 @@
 
 Each iteration sends the conversation so far to the model. When the model asks for
 tools, we run them against the catalog and send the results back. The run ends when
-submit_design is accepted, or fails when it hits the iteration cap.
+the model's final answer is accepted: a design from submit_design, or a report from
+report_infeasible that the catalog can't meet the request. It fails at the iteration
+cap or when the model keeps making the same rejected answer.
 
-submit_design runs the verifier (app.verify); its errors go back to the model as a
-tool error, so the model revises and resubmits inside the same loop.
+submit_design runs the verifier (app.verify) and report_infeasible checks its own
+evidence; either way, errors go back to the model as a tool error, so it revises and
+tries again inside the same loop.
 """
 
 import logging
@@ -16,7 +19,7 @@ import anthropic
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult, RunStats
-from app.tools import SUBMIT_DESIGN, TOOLS, execute_tool
+from app.tools import FINAL_TOOLS, TOOLS, execute_tool
 from app.verify import infer_budget
 
 log = logging.getLogger(__name__)
@@ -39,9 +42,17 @@ With more than one unit of a supply (e.g. 2 regulators), set source_unit on each
 power connections; each unit has its own current limit and one load unit can't draw from two.
 4. Respect the budget if one is given. Prefer cheaper parts when they meet the need.
 5. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
-and notes. Use the exact power input/output names from the catalog. Notes cover anything \
-the builder must source outside the catalog (wire, fasteners, chassis, charger) and \
-assembly tips.
+output_settings, and notes. Use the exact power input/output names from the catalog. Every \
+adjustable regulator output that feeds something needs an entry in output_settings; that \
+voltage is what gets checked and shown to the builder, so don't put voltage-setting \
+instructions in the notes. Notes cover \
+anything the builder must source outside the catalog (wire, fasteners, chassis, charger) \
+and assembly tips.
+
+If the catalog can't meet the request, call report_infeasible instead of submitting a \
+design that drops or substitutes something the user asked for (e.g. cheaper servos than \
+the ones they named). For a budget that's too small, list the parts the request can't do \
+without, at the quantities it needs.
 
 A verifier checks the submission against catalog specs. If it reports errors, fix every \
 one (swap parts, add parts, rewire) and resubmit the complete design.
@@ -49,7 +60,10 @@ one (swap parts, add parts, rewire) and resubmit the complete design.
 Be efficient: search with categories and short keywords, and call several tools at once when \
 the calls are independent."""
 
-NUDGE = "Please finish by calling submit_design with your parts list."
+NUDGE = (
+    "Please finish by calling submit_design with your parts list, or report_infeasible if "
+    "the catalog can't meet the request."
+)
 
 
 class AgentError(Exception):
@@ -145,6 +159,7 @@ def run_design(
 
         results: list[dict[str, Any]] = []
         accepted = None
+        infeasible = None
         turn_rejections: set[str] = set()
         for block in tool_uses:
             stats.tool_calls += 1
@@ -153,9 +168,11 @@ def run_design(
             )
             stats.verification_rounds += outcome.verified
             log.info("tool %s(%s) -> error=%s", block.name, block.input, outcome.is_error)
-            if block.name == SUBMIT_DESIGN:
+            if block.name in FINAL_TOOLS:
                 if outcome.design is not None:
                     accepted = outcome.design
+                elif outcome.infeasible is not None:
+                    infeasible = outcome.infeasible
                 else:
                     stats.rejected_submissions += 1
                     turn_rejections.add(outcome.content)
@@ -172,6 +189,9 @@ def run_design(
         if accepted is not None:
             log.info("design accepted: %s", stats.model_dump())
             return DesignResult(design=accepted, stats=stats)
+        if infeasible is not None:
+            log.info("reported infeasible (%s): %s", infeasible.reason, stats.model_dump())
+            return DesignResult(infeasible=infeasible, stats=stats)
         # Compare across model turns, after every block ran: if all of this turn's
         # rejections are ones the model was already shown, it isn't making progress
         # and more calls would only spend credits.

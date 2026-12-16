@@ -1,0 +1,10 @@
+{
+  "reason": "over_budget",
+  "explanation": "Twelve MG996R servos cost $120 at catalog prices, twice the $60 budget.",
+  "minimum_parts": [
+    {
+      "part_id": "towerpro-mg996r",
+      "quantity": 12
+    }
+  ]
+}

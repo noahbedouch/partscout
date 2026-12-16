@@ -4,7 +4,7 @@ from app.agent import NUDGE, AgentError, run_design
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest
-from app.tools import SEARCH_PARTS, SUBMIT_DESIGN
+from app.tools import REPORT_INFEASIBLE, SEARCH_PARTS, SUBMIT_DESIGN
 from tests.designs import quadruped
 from tests.fakes import FakeClient, FakeResponse, text, tool_call
 from tests.test_tools import valid_submission
@@ -24,6 +24,7 @@ def test_search_then_submit(catalog: Catalog) -> None:
     )
     result = run_design(REQUEST, catalog, client)
 
+    assert result.design is not None
     assert [line.part_id for line in result.design.bom_lines] == [
         "raspberry-pi-pico",
         "adafruit-drv8833",
@@ -169,6 +170,7 @@ def test_valid_design_beside_a_repeated_rejection_is_accepted(
         ]
     )
     result = run_design(QUAD_REQUEST, catalog, client)
+    assert result.design is not None
     assert len(result.design.bom_lines) == 6
     assert result.stats.rejected_submissions == 2
 
@@ -185,3 +187,52 @@ def test_duplicate_bad_blocks_in_one_turn_still_get_feedback(catalog: Catalog) -
     assert result.stats.iterations == 2
     feedback = client.messages.calls[1]["messages"][-1]["content"]
     assert [r["tool_use_id"] for r in feedback] == ["a", "b"]
+
+
+INFEASIBLE_REPORT = {
+    "reason": "over_budget",
+    "explanation": "Twelve MG996R servos alone cost $120.",
+    "minimum_parts": [{"part_id": "towerpro-mg996r", "quantity": 12}],
+}
+CHEAP_QUAD = DesignRequest(prompt="a quadruped with twelve MG996R servos, under $60")
+
+
+def test_accepted_infeasibility_report_ends_the_run(catalog: Catalog) -> None:
+    client = FakeClient([FakeResponse([tool_call(REPORT_INFEASIBLE, INFEASIBLE_REPORT)])])
+    result = run_design(CHEAP_QUAD, catalog, client=client)
+    assert result.design is None
+    assert result.infeasible is not None
+    assert result.infeasible.minimum_cost_usd == 120.0
+    assert result.stats.iterations == 1
+
+
+def test_rejected_infeasibility_report_is_sent_back(catalog: Catalog) -> None:
+    within = {**INFEASIBLE_REPORT, "minimum_parts": [{"part_id": "towerpro-sg90", "quantity": 1}]}
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(REPORT_INFEASIBLE, within)]),
+            FakeResponse([tool_call(REPORT_INFEASIBLE, INFEASIBLE_REPORT, "call_2")]),
+        ]
+    )
+    result = run_design(CHEAP_QUAD, catalog, client=client)
+    assert result.infeasible is not None
+    assert result.stats.rejected_submissions == 1
+    feedback = client.messages.calls[1]["messages"][-1]["content"][0]
+    assert feedback["is_error"] and "within the $60.00 budget" in feedback["content"]
+
+
+def test_design_wins_over_an_infeasibility_report_in_the_same_turn(catalog: Catalog) -> None:
+    client = FakeClient(
+        [
+            FakeResponse(
+                [
+                    tool_call(REPORT_INFEASIBLE, INFEASIBLE_REPORT, "call_1"),
+                    tool_call(SUBMIT_DESIGN, valid_submission(), "call_2"),
+                ]
+            )
+        ]
+    )
+    # Both would be accepted on their own: $120 of servos is over the $50 budget, and
+    # the robot car fits it.
+    result = run_design(REQUEST, catalog, client=client)
+    assert result.design is not None and result.infeasible is None

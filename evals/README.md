@@ -7,9 +7,10 @@ This folder holds the test projects; the runner lives in `backend/evals/`.
 
 `cases.json` has 15 projects: 13 that the catalog can satisfy (`expect: "design"`)
 and 2 that it can't, because the request is far over budget (`expect: "no_design"`).
-Each solvable case has a hand-built design in `references/` that passes the verifier,
-which proves the case is solvable with today's catalog. The test suite re-checks this,
-so a catalog change that breaks a case fails CI.
+Every case has the correct answer in `references/`: a hand-built design that passes
+the verifier (`<id>.json`), or an infeasibility report whose evidence holds
+(`<id>.infeasible.json`). The test suite re-checks these, so a catalog change that
+breaks a case fails CI.
 
 They cover mobile robots (DC motors, batteries), servo builds that need split power
 rails (quadruped, robot arm), steppers, wall-powered sensor projects, a 3.3V/5V
@@ -23,7 +24,9 @@ check that applies passes:
 
 | check | meaning |
 |---|---|
-| `outcome` | a design came back iff the case expects one; for `no_design`, only a real give-up (repeated rejections, iteration cap) counts, not a refusal or truncation |
+| `outcome` | solvable cases return a design; `no_design` cases return an accepted `report_infeasible`. Giving up any other way (repeated rejections, iteration cap, refusal) fails, since the user gets no explanation |
+| `reason` | `no_design`: the report gives the case's reason (`over_budget` or `not_in_catalog`) |
+| `evidence` | `no_design`, over budget: the report's parts cover the case's requirements, and the requested quantities alone cost more than the budget, so padding the list can't prove a request impossible |
 | `parts_exist` | every BOM part id is in the catalog |
 | `verified` | the verifier, re-run independently on the returned design, finds no errors |
 | `budget` | the BOM total, recomputed from catalog prices, is within budget |
@@ -38,13 +41,13 @@ From `backend/`:
 
 ```sh
 uv run python -m evals.run                 # oracle: replays references, should be 15/15
-uv run python -m evals.run --mode null     # null: never designs, should pass only the 2 no_design cases
+uv run python -m evals.run --mode null     # null: never answers, should be 0/15
 uv run python -m evals.run --mode live --max-cost 0.25   # real model calls, costs money
 ```
 
 `--case <id>` and `--tag <tag>` narrow the set. Oracle and null are free and check the
-harness itself: if oracle drops below 100% or null rises above the no_design count,
-the grader or a reference is broken.
+harness itself: if oracle drops below 100% or null rises above 0%, the grader or a
+reference is broken.
 
 Live mode only runs models with a price in `PRICES` (`backend/evals/run.py`). It
 applies an estimated spend guard: before every model call it reserves a pessimistic

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { api, type DesignResult, type Part } from './api'
+import { api, type DesignResult, type Infeasibility, type Part, type RunStats } from './api'
 
 const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
 
@@ -11,6 +11,63 @@ function powerSummary(part: Part): string {
   const input = part.specs.power_inputs[0]
   if (!input) return '—'
   return input.min_v === input.max_v ? `${input.min_v}V` : `${input.min_v}–${input.max_v}V`
+}
+
+function StatsLine({ stats }: { stats: RunStats }) {
+  const tokens =
+    stats.input_tokens + stats.cache_read_tokens + stats.cache_write_tokens + stats.output_tokens
+  return (
+    <p className="stats">
+      {stats.model} · {stats.iterations} model calls · {stats.tool_calls} tool calls ·{' '}
+      {tokens.toLocaleString()} tokens
+    </p>
+  )
+}
+
+function InfeasibleReport({
+  report,
+  name,
+}: {
+  report: Infeasibility
+  name: (id: string) => string
+}) {
+  return (
+    <div className="design">
+      <h2>Can't build this from the catalog</h2>
+      <p>{report.explanation}</p>
+      {report.reason === 'over_budget' ? (
+        <>
+          <ul className="notes">
+            {report.minimum_parts.map((p) => (
+              <li key={p.part_id}>
+                {p.quantity}× {name(p.part_id)}
+              </li>
+            ))}
+          </ul>
+          <p className="verified">
+            ✓ Checked: these parts cost {formatUsd(report.minimum_cost_usd ?? 0)} at catalog
+            prices, over your {formatUsd(report.budget_usd ?? 0)} budget.
+          </p>
+          <p className="stats">
+            The price is checked; that the project needs these parts is the agent's judgment.
+          </p>
+        </>
+      ) : (
+        <>
+          <h3>Not in the catalog</h3>
+          <ul className="notes">
+            {report.missing.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+          <p className="stats">
+            Not verified: a catalog keyword search found no match, but the agent's conclusion
+            that nothing in the catalog would do can't be proven by code.
+          </p>
+        </>
+      )}
+    </div>
+  )
 }
 
 export default function App() {
@@ -32,7 +89,8 @@ export default function App() {
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
   const categories = useMemo(() => [...new Set(parts.map((p) => p.category))].sort(), [parts])
   const shownParts = category === 'all' ? parts : parts.filter((p) => p.category === category)
-  const design = result?.design
+  const design = result?.design ?? null
+  const infeasible = result?.infeasible ?? null
   const name = (id: string) => partsById.get(id)?.name ?? id
 
   async function onSubmit(e: FormEvent) {
@@ -135,6 +193,21 @@ export default function App() {
                   result.stats.rejected_submissions === 1 ? '' : 's'
                 })`}
             </p>
+            {design.output_settings.length > 0 && (
+              <>
+                <h3>Before you power up</h3>
+                <ul className="notes">
+                  {design.output_settings.map((s) => (
+                    <li key={`${s.part_id}-${s.output}-${s.unit ?? 'all'}`}>
+                      Set {name(s.part_id)}
+                      {s.unit ? ` #${s.unit}` : ''} ({s.output}) to <strong>{s.voltage}V</strong>{' '}
+                      with a multimeter before connecting anything to it. This is the voltage
+                      the checks used.
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {design.warnings.length > 0 && (
               <>
                 <h3>Warnings</h3>
@@ -179,18 +252,14 @@ export default function App() {
                 </ul>
               </>
             )}
-            <p className="stats">
-              {result.stats.model} · {result.stats.iterations} model calls ·{' '}
-              {result.stats.tool_calls} tool calls ·{' '}
-              {(
-                result.stats.input_tokens +
-                result.stats.cache_read_tokens +
-                result.stats.cache_write_tokens +
-                result.stats.output_tokens
-              ).toLocaleString()}{' '}
-              tokens
-            </p>
+            <StatsLine stats={result.stats} />
           </div>
+        )}
+        {result && infeasible && (
+          <>
+            <InfeasibleReport report={infeasible} name={name} />
+            <StatsLine stats={result.stats} />
+          </>
         )}
       </section>
 

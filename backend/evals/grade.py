@@ -1,9 +1,13 @@
 """Deterministic grading. No model calls: every check reads the design and the catalog.
 
 A case passes when every check that applies to it passes:
-- outcome: a design came back iff the case expects one. For no_design cases, only a
-  real give-up counts (repeated rejections or the iteration cap); a refusal or a
-  truncated response isn't the agent correctly finding the request impossible.
+- outcome: solvable cases need a design; no_design cases need an accepted
+  report_infeasible. Giving up any other way (repeated rejections, the iteration cap,
+  a refusal) fails: the user gets no explanation.
+- reason / evidence (no_design): the report gives the case's reason, and for
+  over_budget its minimum_parts cover the case's requirements, with only the
+  requested quantities counted, and those alone cost more than the budget. Padding
+  the list with optional parts or inflated counts can't prove a request impossible.
 - parts_exist: every BOM part id is in the catalog (the tools should make this
   impossible to fail; the check guards against that changing).
 - verified: re-running the verifier on the returned design finds no errors. This is
@@ -16,7 +20,7 @@ A case passes when every check that applies to it passes:
 from dataclasses import dataclass, field
 
 from app.catalog import Catalog
-from app.models import Design
+from app.models import Design, Infeasibility
 from app.verify import verify_design
 from evals.cases import Case, Requirement
 
@@ -35,36 +39,93 @@ class Grade:
         return {"pass": float(self.passed), **{k: float(v) for k, v in self.checks.items()}}
 
 
-def _units(design: Design, catalog: Catalog, req: Requirement) -> int:
-    total = 0
-    for line in design.bom_lines:
-        part = catalog.get(line.part_id)
+Lines = list[tuple[str, int]]  # (part id, quantity)
+
+
+def _matching(lines: Lines, catalog: Catalog, req: Requirement) -> list[tuple[float, int]]:
+    """(unit price, quantity) of the lines that count toward a requirement."""
+    out = []
+    for pid, qty in lines:
+        part = catalog.get(pid)
         if part is None:
             continue
-        if line.part_id in req.parts or (
-            req.category is not None and part.category == req.category
-        ):
-            total += line.quantity
-    return total
+        if pid in req.parts or (req.category is not None and part.category == req.category):
+            out.append((part.price_usd, qty))
+    return out
 
 
-GIVE_UPS = {"stalled", "iteration_cap"}
+def _units(lines: Lines, catalog: Catalog, req: Requirement) -> int:
+    return sum(q for _, q in _matching(lines, catalog, req))
+
+
+def _missing(case: Case, lines: Lines, catalog: Catalog) -> list[str]:
+    missing = []
+    for req in case.requirements:
+        got = _units(lines, catalog, req)
+        if got < req.min_qty:
+            missing.append(f"{req.label} (have {got}, need {req.min_qty})")
+    return missing
+
+
+def _requested_cost(case: Case, lines: Lines, catalog: Catalog) -> float:
+    """What the requested parts alone cost: per requirement, the cheapest matching units
+    up to min_qty. Extra parts and inflated quantities add nothing."""
+    total = 0.0
+    for req in case.requirements:
+        need = req.min_qty
+        for price, qty in sorted(_matching(lines, catalog, req)):
+            take = min(qty, need)
+            total += price * take
+            need -= take
+            if need == 0:
+                break
+    return round(total, 2)
+
+
+def _grade_report(case: Case, report: Infeasibility, catalog: Catalog) -> Grade:
+    checks: dict[str, bool] = {"outcome": True, "reason": report.reason == case.reason}
+    details: list[str] = []
+    if not checks["reason"]:
+        details.append(f"reported {report.reason}, but the case is {case.reason}")
+    if report.reason == "over_budget":
+        lines = [(pq.part_id, pq.quantity) for pq in report.minimum_parts]
+        budget = case.effective_budget
+        missing = _missing(case, lines, catalog)
+        details.extend(f"evidence lacks requirement: {m}" for m in missing)
+        if case.requirements:
+            cost = _requested_cost(case, lines, catalog)
+        else:
+            cost = sum(
+                part.price_usd * q for pid, q in lines if (part := catalog.get(pid)) is not None
+            )
+        over = budget is not None and cost > budget
+        if budget is not None and not over:
+            details.append(f"the requested parts cost ${cost:.2f}, within ${budget:.2f}")
+        checks["evidence"] = not missing and over
+    return Grade(checks=checks, details=details)
 
 
 def grade(
-    case: Case, design: Design | None, catalog: Catalog, failure_kind: str | None = None
+    case: Case,
+    design: Design | None,
+    catalog: Catalog,
+    failure_kind: str | None = None,
+    infeasible: Infeasibility | None = None,
 ) -> Grade:
     if design is None:
-        if case.expect == "design":
-            return Grade(
-                checks={"outcome": False},
-                details=["no design came back, but the case is solvable"],
-            )
-        ok = failure_kind in GIVE_UPS
-        return Grade(
-            checks={"outcome": ok},
-            details=[] if ok else [f"no design, but the run ended by {failure_kind}"],
+        if infeasible is not None:
+            if case.expect == "design":
+                return Grade(
+                    checks={"outcome": False},
+                    details=[f"reported {infeasible.reason}, but the case is solvable"],
+                )
+            return _grade_report(case, infeasible, catalog)
+        detail = (
+            "no design came back, but the case is solvable"
+            if case.expect == "design"
+            else f"gave up ({failure_kind}) without reporting why"
         )
+        return Grade(checks={"outcome": False}, details=[detail])
     if case.expect == "no_design":
         return Grade(
             checks={"outcome": False},
@@ -106,11 +167,7 @@ def grade(
         if not checks["budget"]:
             details.append(f"total ${total:.2f} is over the ${budget:.2f} budget")
 
-    missing = []
-    for req in case.requirements:
-        got = _units(design, catalog, req)
-        if got < req.min_qty:
-            missing.append(f"{req.label} (have {got}, need {req.min_qty})")
+    missing = _missing(case, [(b.part_id, b.quantity) for b in design.bom_lines], catalog)
     if case.requirements:
         checks["requirements"] = not missing
         details.extend(f"missing requirement: {m}" for m in missing)

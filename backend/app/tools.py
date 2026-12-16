@@ -1,10 +1,12 @@
 """Tool definitions exposed to the LLM, and the code that runs them.
 
-Three tools:
-  - search_parts   -> Catalog.search, returns compact part summaries
-  - get_part       -> Catalog.get, returns one part's full specs
-  - submit_design  -> the agent's final answer: structure checked here, then the
-                      verifier (app.verify) checks the engineering
+Four tools:
+  - search_parts      -> Catalog.search, returns compact part summaries
+  - get_part          -> Catalog.get, returns one part's full specs
+  - submit_design     -> the agent's final answer: structure checked here, then the
+                         verifier (app.verify) checks the engineering
+  - report_infeasible -> the other final answer: the catalog can't meet the request.
+                         An over-budget claim must hold up arithmetically.
 
 The model never sees the catalog directly; it can only reach parts through these
 tools, which is how "no parts from memory" is enforced.
@@ -21,9 +23,12 @@ from app.models import (
     BOMLine,
     Category,
     Design,
+    Infeasibility,
     InterfaceType,
     LogicLevel,
+    OutputSetting,
     Part,
+    PartQuantity,
     PowerConnection,
     SignalConnection,
     Subsystem,
@@ -33,6 +38,8 @@ from app.verify import verify_design
 SEARCH_PARTS = "search_parts"
 GET_PART = "get_part"
 SUBMIT_DESIGN = "submit_design"
+REPORT_INFEASIBLE = "report_infeasible"
+FINAL_TOOLS = {SUBMIT_DESIGN, REPORT_INFEASIBLE}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -207,6 +214,34 @@ TOOLS: list[dict[str, Any]] = [
                         "additionalProperties": False,
                     },
                 },
+                "output_settings": {
+                    "type": "array",
+                    "description": (
+                        "The voltage each adjustable output is set to (e.g. an LM2596 buck): "
+                        "required for every adjustable output that feeds a load, and not "
+                        "allowed on fixed ones. The verifier checks loads against this "
+                        "voltage and shows it to the builder, so don't put voltage-setting "
+                        "instructions in the notes."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "part_id": {"type": "string"},
+                            "output": {
+                                "type": "string",
+                                "description": "Exact name of the adjustable power output.",
+                            },
+                            "voltage": {"type": "number", "exclusiveMinimum": 0},
+                            "unit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Which unit, if the BOM has several. Omit for all.",
+                            },
+                        },
+                        "required": ["part_id", "output", "voltage"],
+                        "additionalProperties": False,
+                    },
+                },
                 "notes": {
                     "type": "array",
                     "description": (
@@ -226,16 +261,60 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": REPORT_INFEASIBLE,
+        "description": (
+            "Finish without a design when the catalog can't meet the request, instead of "
+            "submitting a design that drops or swaps out what the user asked for. Use "
+            "over_budget when the parts the request needs cost more than the budget: list "
+            "those parts in minimum_parts at the quantities the request needs (only what it "
+            "can't do without; the cheapest catalog option for each) and their catalog total "
+            "must exceed the budget, which is checked. Use not_in_catalog when a required "
+            "kind of part isn't in the catalog after searching for it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string", "enum": ["over_budget", "not_in_catalog"]},
+                "explanation": {
+                    "type": "string",
+                    "description": "Two or three sentences for the user: why, and what would work.",
+                },
+                "minimum_parts": {
+                    "type": "array",
+                    "description": "over_budget only: the parts the request can't do without.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "part_id": {"type": "string"},
+                            "quantity": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["part_id", "quantity"],
+                        "additionalProperties": False,
+                    },
+                },
+                "missing": {
+                    "type": "array",
+                    "description": "not_in_catalog only: what the catalog doesn't carry.",
+                    "items": {"type": "string"},
+                },
+            },
+            "required": ["reason", "explanation"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
 @dataclass
 class ToolOutcome:
-    """What running a tool produced. `design` is set only for an accepted submit_design."""
+    """What running a tool produced. `design` is set only for an accepted submit_design,
+    `infeasible` only for an accepted report_infeasible."""
 
     content: str
     is_error: bool = False
     design: Design | None = None
+    infeasible: Infeasibility | None = None
     verified: bool = False  # the verifier ran on this submission
 
 
@@ -257,7 +336,15 @@ class _SubmitInput(BaseModel):
     bom_lines: list[BOMLine] = Field(min_length=1)
     power_connections: list[PowerConnection] = []
     signal_connections: list[SignalConnection] = []
+    output_settings: list[OutputSetting] = []
     notes: list[str] = []
+
+
+class _InfeasibleInput(BaseModel):
+    reason: str
+    explanation: str = Field(min_length=1)
+    minimum_parts: list[PartQuantity] = []
+    missing: list[str] = []
 
 
 def summarize_part(part: Part) -> dict[str, Any]:
@@ -358,6 +445,7 @@ def _submit(
         bom_lines=args.bom_lines,
         power_connections=args.power_connections,
         signal_connections=args.signal_connections,
+        output_settings=args.output_settings,
         notes=args.notes,
         total_cost_usd=round(total, 2),
     )
@@ -382,6 +470,65 @@ def _submit(
     )
 
 
+def _report_infeasible(
+    raw: dict[str, Any], catalog: Catalog, budget_usd: float | None
+) -> ToolOutcome:
+    args = _InfeasibleInput.model_validate(raw)
+
+    def rejected(problem: str) -> ToolOutcome:
+        return ToolOutcome(
+            f"Infeasibility report rejected: {problem}. Fix the report, or design the project "
+            "with submit_design.",
+            is_error=True,
+        )
+
+    if args.reason == "over_budget":
+        if budget_usd is None:
+            return rejected("the user gave no budget, so nothing is over it")
+        if not args.minimum_parts:
+            return rejected("list the parts the request needs in minimum_parts")
+        found = {pq.part_id: catalog.get(pq.part_id) for pq in args.minimum_parts}
+        unknown = [pid for pid, part in found.items() if part is None]
+        if unknown:
+            return rejected(f"not in the catalog: {', '.join(unknown)}")
+        if len(found) != len(args.minimum_parts):
+            return rejected("each part may appear once in minimum_parts")
+        prices = {pid: part.price_usd for pid, part in found.items() if part is not None}
+        cost = round(sum(prices[pq.part_id] * pq.quantity for pq in args.minimum_parts), 2)
+        if cost <= budget_usd:
+            return rejected(f"those parts cost ${cost:.2f}, within the ${budget_usd:.2f} budget")
+        report = Infeasibility(
+            reason="over_budget",
+            explanation=args.explanation,
+            minimum_parts=args.minimum_parts,
+            minimum_cost_usd=cost,
+            budget_usd=budget_usd,
+        )
+        return ToolOutcome(
+            f"Report accepted: the required parts cost ${cost:.2f}, over the "
+            f"${budget_usd:.2f} budget.",
+            infeasible=report,
+        )
+    if args.reason == "not_in_catalog":
+        missing = [m.strip() for m in args.missing if m.strip()]
+        if not missing:
+            return rejected("say what the catalog is missing in `missing`")
+        # Code can't prove an absence, but it can refuse one a keyword search disproves.
+        for item in missing:
+            hits = catalog.get(item.lower()) or catalog.search(query=item, limit=3)
+            if hits:
+                matches = [hits.id] if isinstance(hits, Part) else [h.id for h in hits]
+                return rejected(
+                    f"the catalog has parts matching {item!r}: {', '.join(matches)}; check "
+                    "whether they fit, or name what's missing more precisely"
+                )
+        report = Infeasibility(
+            reason="not_in_catalog", explanation=args.explanation, missing=missing
+        )
+        return ToolOutcome("Report accepted.", infeasible=report)
+    return rejected(f"unknown reason {args.reason!r}; use over_budget or not_in_catalog")
+
+
 def execute_tool(
     name: str,
     tool_input: dict[str, Any],
@@ -398,6 +545,8 @@ def execute_tool(
             return _get_part(tool_input, catalog)
         if name == SUBMIT_DESIGN:
             return _submit(tool_input, catalog, project, budget_usd)
+        if name == REPORT_INFEASIBLE:
+            return _report_infeasible(tool_input, catalog, budget_usd)
     except ValidationError as exc:
         return ToolOutcome(_validation_message(exc), is_error=True)
     return ToolOutcome(f"Unknown tool {name!r}.", is_error=True)

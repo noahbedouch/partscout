@@ -1,0 +1,14 @@
+{
+  "reason": "over_budget",
+  "explanation": "Four NEMA 17 steppers and four A4988 drivers cost $95.80 at catalog prices, far over $15.",
+  "minimum_parts": [
+    {
+      "part_id": "nema17-17hs4401",
+      "quantity": 4
+    },
+    {
+      "part_id": "pololu-a4988",
+      "quantity": 4
+    }
+  ]
+}

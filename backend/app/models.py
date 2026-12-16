@@ -144,6 +144,15 @@ class SignalConnection(BaseModel):
     quantity: int | None = Field(default=None, ge=1)  # consumer units served; None = all
 
 
+class OutputSetting(BaseModel):
+    """The voltage an adjustable output (e.g. an LM2596 buck) is set to before use."""
+
+    part_id: str
+    output: str  # name of one of the part's power_outputs
+    voltage: float = Field(gt=0)
+    unit: int | None = Field(default=None, ge=1)  # which unit; None = every unit
+
+
 class Issue(BaseModel):
     """A verifier finding. Errors send the design back; warnings ship with it."""
 
@@ -158,6 +167,7 @@ class Design(BaseModel):
     bom_lines: list[BOMLine]
     power_connections: list[PowerConnection] = []
     signal_connections: list[SignalConnection] = []
+    output_settings: list[OutputSetting] = []  # one per adjustable output in use
     notes: list[str] = []  # wiring notes from the agent
     warnings: list[Issue] = []  # verifier warnings (non-blocking)
     total_cost_usd: float
@@ -173,13 +183,44 @@ class RunStats(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
-    rejected_submissions: int  # submit_design calls sent back for fixes
+    rejected_submissions: int  # final answers (designs or infeasibility reports) sent back
     verification_rounds: int  # times the verifier ran
 
 
+class PartQuantity(BaseModel):
+    part_id: str
+    quantity: int = Field(ge=1)
+
+
+class Infeasibility(BaseModel):
+    """The agent's verified conclusion that the catalog can't meet the request.
+
+    over_budget: minimum_parts are parts the request needs, and code checks that their
+    catalog prices add up to more than the budget. not_in_catalog: `missing` names what
+    the catalog doesn't carry; code can't prove an absence, so this one rests on the
+    model's searches.
+    """
+
+    reason: Literal["over_budget", "not_in_catalog"]
+    explanation: str
+    minimum_parts: list[PartQuantity] = []
+    minimum_cost_usd: float | None = None  # computed from catalog prices
+    budget_usd: float | None = None
+    missing: list[str] = []
+
+
 class DesignResult(BaseModel):
-    design: Design
+    """Exactly one of design (a verified parts list) or infeasible is set."""
+
+    design: Design | None = None
+    infeasible: Infeasibility | None = None
     stats: RunStats
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "DesignResult":
+        if (self.design is None) == (self.infeasible is None):
+            raise ValueError("a result has exactly one of design or infeasible")
+        return self
 
 
 class DesignRequest(BaseModel):

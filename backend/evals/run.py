@@ -102,7 +102,8 @@ def run_case(
     latency = round(time.perf_counter() - started, 2)
 
     design = result.design if result else None
-    g = grade(case, design, catalog, failure)
+    report = result.infeasible if result else None
+    g = grade(case, design, catalog, failure, report)
     cost = cost_usd(recorder.usage, ledger.price)
     row: dict[str, Any] = {
         "prompt_id": case.id,
@@ -110,7 +111,7 @@ def run_case(
         "tags": case.tags,
         "expect": case.expect,
         "status": "ok",
-        "outcome": "design" if design else "no_design",
+        "outcome": "design" if design else "infeasible" if report else "no_design",
         "failure_kind": failure,
         "grade": g.scores(),
         "details": g.details,
@@ -124,6 +125,7 @@ def run_case(
         "bom_total_usd": design.total_cost_usd if design else None,
         "budget_usd": case.effective_budget,
         "warnings": len(design.warnings) if design else None,
+        "infeasible": report.model_dump() if report else None,
     }
     return CaseOutcome(row, None, recorder.trace(), cost)
 
@@ -201,7 +203,7 @@ def summarize(suite: SuiteResult, *, run_id: str, mode: str, model: str) -> dict
         "passed": passed,
         "pass_rate": round(passed / n, 4) if n else 0.0,
         "pass_rate_ci95": wilson_interval(passed, n),
-        # Shown separately: an agent that never designs anything still passes no_design.
+        # Shown separately: solvable and impossible cases measure different skills.
         "by_expect": tally(lambda r: [r["expect"]]),
         "by_tag": tally(lambda r: r["tags"]),
         "failed_cases": [r["prompt_id"] for r in rows if not r["grade"]["pass"]],

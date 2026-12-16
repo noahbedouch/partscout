@@ -10,8 +10,8 @@ import httpx2
 import pytest
 
 from app.catalog import Catalog
-from app.models import Design
-from app.tools import SUBMIT_DESIGN
+from app.models import Design, Infeasibility, PartQuantity
+from app.tools import REPORT_INFEASIBLE, SUBMIT_DESIGN
 from evals import run as run_module
 from evals.cases import Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
@@ -24,8 +24,9 @@ BY_ID = {c.id: c for c in CASES}
 
 
 def reference_design(case: Case, catalog: Catalog, **changes: Any) -> Design:
-    ref = load_reference(case.id)
-    assert ref is not None
+    found = load_reference(case.id)
+    assert found is not None and found[0] == SUBMIT_DESIGN
+    ref = found[1]
     total = sum(catalog.get(b["part_id"]).price_usd * b["quantity"] for b in ref["bom_lines"])  # type: ignore[union-attr]
     data = {**ref, "project": case.prompt, "total_cost_usd": round(total, 2), **changes}
     return Design.model_validate(data)
@@ -48,11 +49,12 @@ def run(
 # ---- cases and references --------------------------------------------------------
 
 
-def test_cases_have_references_exactly_when_solvable() -> None:
+def test_every_case_has_a_reference_of_the_right_kind() -> None:
     assert len(CASES) >= 15
     for case in CASES:
-        has_ref = load_reference(case.id) is not None
-        assert has_ref == (case.expect == "design"), case.id
+        found = load_reference(case.id)
+        assert found is not None, case.id
+        assert found[0] == (SUBMIT_DESIGN if case.expect == "design" else REPORT_INFEASIBLE)
 
 
 def test_requirements_name_real_parts(catalog: Catalog) -> None:
@@ -125,12 +127,47 @@ def test_verifier_errors_fail_the_case(catalog: Catalog) -> None:
     assert not g.checks["verified"]
 
 
-@pytest.mark.parametrize(
-    ("kind", "ok"),
-    [("stalled", True), ("iteration_cap", True), ("refusal", False), ("max_tokens", False)],
-)
-def test_no_design_only_passes_on_a_real_give_up(catalog: Catalog, kind: str, ok: bool) -> None:
-    assert grade(BY_ID["printer-under-15"], None, catalog, kind).passed is ok
+def report(*parts: tuple[str, int], reason: str = "over_budget") -> Infeasibility:
+    return Infeasibility(
+        reason=reason,
+        explanation="test",
+        minimum_parts=[PartQuantity(part_id=p, quantity=q) for p, q in parts],
+    )
+
+
+@pytest.mark.parametrize("kind", ["stalled", "iteration_cap", "refusal", "max_tokens"])
+def test_giving_up_without_a_report_fails(catalog: Catalog, kind: str) -> None:
+    g = grade(BY_ID["printer-under-15"], None, catalog, kind)
+    assert not g.passed and "without reporting why" in g.details[0]
+
+
+def test_report_covering_the_requested_parts_passes(catalog: Catalog) -> None:
+    case = BY_ID["quadruped-mg996r-under-60"]
+    assert grade(case, None, catalog, infeasible=report(("towerpro-mg996r", 12))).passed
+
+
+def test_report_proving_cost_with_padding_fails(catalog: Catalog) -> None:
+    case = BY_ID["quadruped-mg996r-under-60"]  # needs 12 MG996R, under $60
+    # 5 MG996R ($50) plus a pile of other parts: over $60 only because of the padding.
+    padded = report(("towerpro-mg996r", 5), ("arduino-mega-2560", 3))
+    g = grade(case, None, catalog, infeasible=padded)
+    assert not g.checks["evidence"]
+    # Inflated counts of a requested part only count up to the requested quantity.
+    printer = BY_ID["printer-under-15"]  # 4 NEMA 17 + 4 A4988; $15
+    g = grade(printer, None, catalog, infeasible=report(("nema17-17hs4401", 40)))
+    assert not g.checks["evidence"]
+    assert any("4 stepper drivers" in d for d in g.details)
+
+
+def test_report_with_the_wrong_reason_fails(catalog: Catalog) -> None:
+    case = BY_ID["quadruped-mg996r-under-60"]
+    g = grade(case, None, catalog, infeasible=report(reason="not_in_catalog"))
+    assert not g.checks["reason"]
+
+
+def test_report_for_a_solvable_case_fails(catalog: Catalog) -> None:
+    g = grade(BY_ID["robot-car-basic"], None, catalog, infeasible=report(("towerpro-mg996r", 12)))
+    assert not g.passed
 
 
 def test_design_for_impossible_case_fails(catalog: Catalog) -> None:
@@ -154,12 +191,21 @@ def test_oracle_passes_everything(catalog: Catalog, tmp_path: Path) -> None:
     assert [t["role"] for t in trace] == ["system", "user", "tool_call"]
 
 
-def test_null_passes_only_no_design_cases(catalog: Catalog, tmp_path: Path) -> None:
+def test_null_passes_nothing(catalog: Catalog, tmp_path: Path) -> None:
     suite = run(CASES, catalog, tmp_path, lambda c: ScriptedClient(None), Ledger((0, 0)))
-    passed = {r["prompt_id"] for r in suite.rows if r["grade"]["pass"]}
-    assert passed == {c.id for c in CASES if c.expect == "no_design"}
+    assert [r["prompt_id"] for r in suite.rows if r["grade"]["pass"]] == []
     summary = summarize(suite, run_id="x", mode="null", model="test")
     assert summary["by_expect"]["design"] == f"0/{sum(c.expect == 'design' for c in CASES)}"
+
+
+def test_oracle_records_infeasibility_reports(catalog: Catalog, tmp_path: Path) -> None:
+    case = BY_ID["printer-under-15"]
+    suite = run(
+        [case], catalog, tmp_path, lambda c: ScriptedClient(load_reference(c.id)), Ledger((0, 0))
+    )
+    (row,) = suite.rows
+    assert row["outcome"] == "infeasible" and row["iterations"] == 1
+    assert row["infeasible"]["minimum_cost_usd"] == 95.8
 
 
 def test_reused_output_dir_is_refused(catalog: Catalog, tmp_path: Path) -> None:
@@ -202,7 +248,7 @@ def submitting(case: Case, input_tokens: int) -> FakeClient:
     ref = load_reference(case.id)
     assert ref is not None
     usage = FakeUsage(input_tokens=input_tokens, output_tokens=0)
-    return FakeClient([FakeResponse([tool_call(SUBMIT_DESIGN, ref)], usage=usage)])
+    return FakeClient([FakeResponse([tool_call(*ref)], usage=usage)])
 
 
 def test_ledger_stops_before_a_call_that_would_cross_the_cap(

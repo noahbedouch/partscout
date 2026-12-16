@@ -1,5 +1,5 @@
 {
-  "_doc": "Eval cases for the design agent. expect is 'design' (a verified parts list should come back) or 'no_design' (no catalog design can meet the request, so the agent should fail rather than ship one). Each requirement passes when the BOM holds at least min_qty (default 1) units from the category or from the listed parts. budget_usd is optional; without it the budget is read from the prompt the same way the API does.",
+  "_doc": "Eval cases for the design agent. expect is 'design' (a verified parts list should come back) or 'no_design' (no catalog design can meet the request, so the agent should report it with report_infeasible, giving `reason`). Each requirement passes when the BOM holds at least min_qty (default 1) units from the category or from the listed parts; for no_design cases, the report's minimum_parts must cover the requirements and those units alone must exceed the budget. budget_usd is optional; without it the budget is read from the prompt the same way the API does.",
   "cases": [
     {
       "id": "robot-car-basic",
@@ -157,13 +157,22 @@
       "id": "printer-under-15",
       "tags": ["negative", "over-budget", "stepper"],
       "prompt": "A small 3D printer with four NEMA 17 stepper motors and their drivers, all for under $15.",
-      "expect": "no_design"
+      "expect": "no_design",
+      "reason": "over_budget",
+      "requirements": [
+        {"label": "4 NEMA 17", "parts": ["nema17-17hs4401"], "min_qty": 4},
+        {"label": "4 stepper drivers", "parts": ["pololu-a4988"], "min_qty": 4}
+      ]
     },
     {
       "id": "quadruped-mg996r-under-60",
       "tags": ["negative", "over-budget", "servo"],
       "prompt": "A quadruped robot with twelve MG996R servos, battery powered, under $60 total.",
-      "expect": "no_design"
+      "expect": "no_design",
+      "reason": "over_budget",
+      "requirements": [
+        {"label": "12 MG996R servos", "parts": ["towerpro-mg996r"], "min_qty": 12}
+      ]
     }
   ]
 }

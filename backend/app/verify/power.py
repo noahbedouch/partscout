@@ -7,8 +7,13 @@ regulator, each connection names the unit (source_unit) it comes from, because a
 load can't share its current across two separate supplies. A step-down regulator's
 input current is its output power divided by the input voltage and efficiency, so a
 5V 4A load on a 7.4V battery draws ~3A.
+
+Adjustable outputs (an LM2596 buck) run at the voltage the design sets in
+output_settings. That one number is what the checks use and what the builder is told
+to dial in, so the verifier, the notes, and the UI can't disagree about it.
 """
 
+import re
 from dataclasses import dataclass
 
 from app.models import Category, Part, PowerConnection, PowerInput, PowerOutput
@@ -25,6 +30,10 @@ from app.verify.context import (
 SWITCHING = {"buck", "boost", "buck-boost"}
 DEFAULT_EFFICIENCY = 0.85
 MIN_RUNTIME_MINUTES = 15
+# "set the LM2596 to 5.5V", "adjust it to 12 V": a voltage someone is told to dial in.
+SET_TO_VOLTS = re.compile(
+    r"\b(?:set|adjust|trim|dial|tune)\w*\b[^.;]*?\bto\s+\d+(?:\.\d+)?\s*v\b", re.IGNORECASE
+)
 USABLE_BATTERY_FRACTION = 0.8
 
 
@@ -60,6 +69,8 @@ class PowerChecker:
         self.set_voltage: dict[tuple[str, str, int], float] = {}
         self._output_load: dict[tuple[str, str, int], Draw] = {}
         self._unit_hint_sent: set[str] = set()
+        # (source id, output name, unit) -> volts the design sets an adjustable output to
+        self.settings: dict[tuple[str, str, int], float] = {}
 
     # ---- wiring ---------------------------------------------------------------
 
@@ -135,35 +146,122 @@ class PowerChecker:
     def units(self, edge: Edge) -> int:
         return edge.conn.quantity or self.ctx.qty[edge.load.id]
 
+    # ---- adjustable output settings -------------------------------------------------
+
+    def resolve_settings(self) -> None:
+        ctx = self.ctx
+        for st in ctx.design.output_settings:
+            part = ctx.parts.get(st.part_id)
+            if part is None:
+                ctx.error("output_setting", f"output setting for {st.part_id!r}, not on the BOM")
+                continue
+            out = find_output(part, st.output)
+            if out is None:
+                names = [o.name for o in part.specs.power_outputs]
+                ctx.error(
+                    "output_setting", f"{part.id} has no power output {st.output!r}; it has {names}"
+                )
+                continue
+            if not self.adjustable(part, out):
+                ctx.error(
+                    "output_setting",
+                    f"{part.id} '{out.name}' is fixed at {fmt_v(out.min_v, out.max_v)}; remove "
+                    "its output setting",
+                )
+                continue
+            count = ctx.qty[part.id]
+            if st.unit is not None and st.unit > count:
+                ctx.error(
+                    "output_setting",
+                    f"output setting for {part.id} unit {st.unit}, but the BOM has only {count}",
+                )
+                continue
+            if not out.min_v <= st.voltage <= out.max_v:
+                ctx.error(
+                    "output_setting",
+                    f"{part.id} '{out.name}' can be set to {fmt_v(out.min_v, out.max_v)}, "
+                    f"not {st.voltage:g}V",
+                )
+                continue
+            for unit in [st.unit] if st.unit is not None else range(1, count + 1):
+                key = (part.id, out.name, unit)
+                if key in self.settings:
+                    ctx.error(
+                        "output_setting",
+                        f"{self.name(part, unit)} '{out.name}' has more than one output setting",
+                    )
+                self.settings[key] = st.voltage
+
+    def check_note_settings(self) -> None:
+        """Notes are free text from the model. Once a design has output settings, those
+        are the only place a voltage to dial in may appear (the UI shows them), so a note
+        telling the builder to set something to a voltage is rejected outright, whatever
+        part or value it names, rather than trusting a match against the settings."""
+        if not self.settings:
+            return
+        for note in self.ctx.design.notes:
+            m = SET_TO_VOLTS.search(note)
+            if m:
+                self.ctx.error(
+                    "output_setting",
+                    f"a note gives a voltage to set ({m.group(0).strip()!r}); voltages to dial "
+                    "in belong only in output_settings, so drop it from the notes",
+                )
+
+    @staticmethod
+    def adjustable(part: Part, out: PowerOutput) -> bool:
+        return bool(part.specs.attributes.get("adjustable")) and out.min_v < out.max_v
+
+    def _check_headroom(self, source: Part, label: str, v_out: float) -> None:
+        """A regulator needs its input above its output by the dropout voltage."""
+        dropout = source.specs.attributes.get("dropout_v", 0)
+        assert isinstance(dropout, (int, float))
+        need = v_out + dropout
+        for e in self.edges:
+            if e.load.id != source.id or not self.own_input(source, e.input):
+                continue
+            upstream = self.settings.get(e.key) if self.adjustable(e.source, e.output) else None
+            if upstream is not None:
+                # Fed by another adjustable regulator: it runs at its own setting.
+                nominal = low = upstream
+                supply = f"{self.name(e.source, e.source_unit)} (set to {upstream:g}V)"
+            else:
+                nominal = e.output.nominal_v or (e.output.min_v + e.output.max_v) / 2
+                low = e.output.min_v
+                supply = (
+                    f"{e.source.id} '{e.output.name}' ({fmt_v(e.output.min_v, e.output.max_v)})"
+                )
+            if nominal < need:
+                self.ctx.error(
+                    "voltage",
+                    f"{label} can't output {v_out:g}V from {supply}: it needs at least "
+                    f"{need:g}V in ({dropout:g}V dropout)",
+                )
+            elif low < need:
+                self.ctx.warn(
+                    "voltage",
+                    f"{label} drops below {v_out:g}V when {e.source.id} falls under {need:g}V "
+                    "near the end of its charge",
+                )
+
     # ---- voltage --------------------------------------------------------------
 
     def check_voltages(self) -> None:
         groups: dict[tuple[str, str, int], list[Edge]] = {}
         for e in self.edges:
             groups.setdefault(e.key, []).append(e)
+        for key in self.settings.keys() - groups.keys():
+            pid, out_name, unit = key
+            self.ctx.error(
+                "output_setting",
+                f"{self.name(self.ctx.parts[pid], unit)} '{out_name}' has an output setting but "
+                "feeds nothing; remove the setting or connect its loads",
+            )
         for key, edges in groups.items():
             source, out = edges[0].source, edges[0].output
             label = self.name(source, key[2])
-            adjustable = bool(source.specs.attributes.get("adjustable")) and out.min_v < out.max_v
-            if adjustable:
-                lo = max([out.min_v] + [e.input.min_v for e in edges])
-                hi = min([out.max_v] + [e.input.max_v for e in edges])
-                if lo > hi:
-                    ranges = ", ".join(
-                        f"{e.load.id} {fmt_v(e.input.min_v, e.input.max_v)}" for e in edges
-                    )
-                    self.ctx.error(
-                        "voltage",
-                        f"no single setting of adjustable {label} suits all its loads ({ranges})",
-                    )
-                    self.set_voltage[key] = out.max_v
-                else:
-                    self.set_voltage[key] = hi
-                    self.ctx.warn(
-                        "voltage",
-                        f"set adjustable {label} output to {hi:g}V with a multimeter "
-                        "before connecting loads",
-                    )
+            if self.adjustable(source, out):
+                self._check_adjustable(key, edges, label)
                 continue
             nominal = out.nominal_v or (out.min_v + out.max_v) / 2
             self.set_voltage[key] = nominal
@@ -184,6 +282,38 @@ class PowerChecker:
                         f"{e.load.id} may cut out when {source.id} drops below "
                         f"{e.input.min_v:g}V near the end of its charge",
                     )
+
+    def _check_adjustable(self, key: tuple[str, str, int], edges: list[Edge], label: str) -> None:
+        source, out = edges[0].source, edges[0].output
+        lo = max([out.min_v] + [e.input.min_v for e in edges])
+        hi = min([out.max_v] + [e.input.max_v for e in edges])
+        ranges = ", ".join(f"{e.load.id} {fmt_v(e.input.min_v, e.input.max_v)}" for e in edges)
+        setting = self.settings.get(key)
+        if setting is None:
+            if lo > hi:
+                self.ctx.error(
+                    "voltage",
+                    f"no single setting of adjustable {label} suits all its loads ({ranges})",
+                )
+            else:
+                self.ctx.error(
+                    "output_setting",
+                    f"adjustable {label} '{out.name}' has no output setting; add one to "
+                    f"output_settings (between {lo:g}V and {hi:g}V suits its loads: {ranges})",
+                )
+            # Keep checking current at the highest voltage it could be set to.
+            self.set_voltage[key] = min(hi, out.max_v) if lo <= hi else out.max_v
+            return
+        self.set_voltage[key] = setting
+        for e in edges:
+            if not e.input.min_v <= setting <= e.input.max_v:
+                problem = "too high" if setting > e.input.max_v else "too low"
+                self.ctx.error(
+                    "voltage",
+                    f"voltage {problem}: {label} set to {setting:g}V for {e.load.id} "
+                    f"'{e.input.name}' ({fmt_v(e.input.min_v, e.input.max_v)})",
+                )
+        self._check_headroom(source, label, setting)
 
     def supply_voltage(self, edge: Edge) -> float:
         """Worst-case voltage a load sees on this edge (lowest, so highest current)."""
@@ -422,7 +552,10 @@ class PowerChecker:
         for e in self.edges:
             if e.load.id != driver.id or not self.motor_input(driver, e.input):
                 continue
-            lo, hi = e.output.min_v - drop, e.output.max_v - drop
+            if self.adjustable(e.source, e.output) and e.key in self.set_voltage:
+                lo = hi = self.set_voltage[e.key] - drop
+            else:
+                lo, hi = e.output.min_v - drop, e.output.max_v - drop
             if hi > rating.max_v:
                 self.ctx.warn(
                     "motor_voltage",
@@ -440,6 +573,8 @@ class PowerChecker:
 def check_power(ctx: Context) -> None:
     checker = PowerChecker(ctx)
     checker.resolve_edges()
+    checker.resolve_settings()
+    checker.check_note_settings()
     checker.check_voltages()
     checker.check_coverage()
     checker.check_current()

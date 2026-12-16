@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from app import agent
 from app.catalog import Catalog
-from app.models import Design, DesignRequest, DesignResult, RunStats
+from app.models import Design, DesignRequest, DesignResult, Infeasibility, RunStats
 
 
 def test_health(client: TestClient) -> None:
@@ -52,6 +52,49 @@ def test_design_endpoint_returns_agent_result(
     resp = client.post("/designs", json={"prompt": "a robot car that avoids walls"})
     assert resp.status_code == 200
     assert resp.json()["design"]["project"] == "a robot car that avoids walls"
+
+
+def test_design_endpoint_returns_infeasibility(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(request: DesignRequest, catalog: Catalog) -> DesignResult:
+        report = Infeasibility(
+            reason="not_in_catalog", explanation="No brushless motors.", missing=["brushless"]
+        )
+        stats = RunStats(
+            model="fake",
+            iterations=1,
+            tool_calls=1,
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            rejected_submissions=0,
+            verification_rounds=0,
+        )
+        return DesignResult(infeasible=report, stats=stats)
+
+    monkeypatch.setattr(agent, "run_design", fake_run)
+    resp = client.post("/designs", json={"prompt": "a racing drone with brushless motors"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["design"] is None and body["infeasible"]["missing"] == ["brushless"]
+
+
+def test_design_result_needs_exactly_one_outcome() -> None:
+    stats = RunStats(
+        model="m",
+        iterations=0,
+        tool_calls=0,
+        input_tokens=0,
+        output_tokens=0,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        rejected_submissions=0,
+        verification_rounds=0,
+    )
+    with pytest.raises(ValueError):
+        DesignResult(stats=stats)
 
 
 def test_design_endpoint_maps_agent_failure(

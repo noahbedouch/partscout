@@ -1,10 +1,11 @@
 """Clients for the eval runner: offline scripted ones, and a recorder for transcripts.
 
 Offline modes exercise the real agent loop and grader with no API calls:
-- oracle: the "model" submits the case's reference design. Every case should pass;
-  if one doesn't, the harness, the grader, or a reference is broken.
-- null: the "model" only ever replies with text, so no design comes back. Only the
-  no_design cases should pass. A higher score means the grader is too lenient.
+- oracle: the "model" makes the case's reference call (a design, or an infeasibility
+  report). Every case should pass; if one doesn't, the harness, the grader, or a
+  reference is broken.
+- null: the "model" only ever replies with text, so the run ends at the iteration cap.
+  Nothing should pass; a pass means the grader is too lenient.
 """
 
 import dataclasses
@@ -14,7 +15,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agent import LLMClient
-from app.tools import SUBMIT_DESIGN
 
 
 @dataclass
@@ -42,25 +42,24 @@ class _Response:
 
 
 class _ScriptedMessages:
-    def __init__(self, submission: dict[str, Any] | None) -> None:
-        self._submission = submission
+    def __init__(self, call: tuple[str, dict[str, Any]] | None) -> None:
+        self._call = call
         self._calls = 0
 
     def create(self, **kwargs: Any) -> _Response:
         self._calls += 1
-        if self._submission is None:
+        if self._call is None:
             return _Response([_Block(type="text", text="I can't build this.")], "end_turn")
-        block = _Block(
-            type="tool_use", id=f"call_{self._calls}", name=SUBMIT_DESIGN, input=self._submission
-        )
+        name, tool_input = self._call
+        block = _Block(type="tool_use", id=f"call_{self._calls}", name=name, input=tool_input)
         return _Response([block], "tool_use")
 
 
 class ScriptedClient:
-    """Submits `submission` on every call, or only replies with text when it's None."""
+    """Makes the tool call `call` (name, input) every turn, or only replies with text."""
 
-    def __init__(self, submission: dict[str, Any] | None) -> None:
-        self._messages = _ScriptedMessages(submission)
+    def __init__(self, call: tuple[str, dict[str, Any]] | None) -> None:
+        self._messages = _ScriptedMessages(call)
 
     @property
     def messages(self) -> _ScriptedMessages:

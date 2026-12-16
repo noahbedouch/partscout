@@ -2,7 +2,14 @@ import json
 from typing import Any
 
 from app.catalog import Catalog
-from app.tools import GET_PART, SEARCH_PARTS, SUBMIT_DESIGN, TOOLS, execute_tool
+from app.tools import (
+    GET_PART,
+    REPORT_INFEASIBLE,
+    SEARCH_PARTS,
+    SUBMIT_DESIGN,
+    TOOLS,
+    execute_tool,
+)
 from tests.designs import quadruped, robot_car
 
 PROJECT = "a small robot car"
@@ -18,7 +25,7 @@ def valid_submission() -> dict[str, Any]:
 
 def test_tool_definitions_are_well_formed() -> None:
     names = [t["name"] for t in TOOLS]
-    assert names == [SEARCH_PARTS, GET_PART, SUBMIT_DESIGN]
+    assert names == [SEARCH_PARTS, GET_PART, SUBMIT_DESIGN, REPORT_INFEASIBLE]
     for tool in TOOLS:
         assert tool["description"]
         assert tool["input_schema"]["type"] == "object"
@@ -105,3 +112,56 @@ def test_search_summary_shows_power_input_rule(catalog: Catalog) -> None:
     pico = json.loads(out.content)[0]
     assert pico["power_inputs_needed"] == "any one"
     assert pico["power_inputs"][0] == {"name": "VSYS pin", "min_v": 1.8, "max_v": 5.5}
+
+
+# ---- report_infeasible ------------------------------------------------------------
+
+
+def infeasible(tool_input: dict[str, Any], catalog: Catalog, budget: float | None = 60) -> Any:
+    return execute_tool(REPORT_INFEASIBLE, tool_input, catalog, project=PROJECT, budget_usd=budget)
+
+
+def over_budget(*parts: tuple[str, int]) -> dict[str, Any]:
+    return {
+        "reason": "over_budget",
+        "explanation": "Twelve MG996R servos alone cost more than the budget.",
+        "minimum_parts": [{"part_id": p, "quantity": q} for p, q in parts],
+    }
+
+
+def test_over_budget_report_is_checked_and_accepted(catalog: Catalog) -> None:
+    out = infeasible(over_budget(("towerpro-mg996r", 12)), catalog)
+    assert not out.is_error
+    assert out.infeasible.minimum_cost_usd == 120.0
+    assert out.infeasible.budget_usd == 60
+
+
+def test_over_budget_report_within_budget_is_rejected(catalog: Catalog) -> None:
+    out = infeasible(over_budget(("towerpro-sg90", 12)), catalog)  # $36
+    assert out.is_error and out.infeasible is None
+    assert "within the $60.00 budget" in out.content
+
+
+def test_over_budget_report_needs_a_budget_and_real_parts(catalog: Catalog) -> None:
+    assert infeasible(over_budget(("towerpro-mg996r", 12)), catalog, budget=None).is_error
+    assert infeasible(over_budget(("flux-capacitor", 1)), catalog).is_error
+    assert infeasible(over_budget(), catalog).is_error
+    dup = over_budget(("towerpro-mg996r", 6), ("towerpro-mg996r", 6))
+    assert infeasible(dup, catalog).is_error
+
+
+def test_not_in_catalog_report(catalog: Catalog) -> None:
+    report = {
+        "reason": "not_in_catalog",
+        "explanation": "There are no brushless motors.",
+        "missing": ["brushless motor"],
+    }
+    out = infeasible(report, catalog)
+    assert not out.is_error and out.infeasible.missing == ["brushless motor"]
+
+
+def test_not_in_catalog_report_is_rejected_when_search_finds_it(catalog: Catalog) -> None:
+    for missing in ["raspberry-pi-pico", "servo"]:
+        report = {"reason": "not_in_catalog", "explanation": "x", "missing": [missing]}
+        out = infeasible(report, catalog)
+        assert out.is_error and "the catalog has parts matching" in out.content

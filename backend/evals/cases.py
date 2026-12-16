@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.config import REPO_ROOT
 from app.models import Category
+from app.tools import REPORT_INFEASIBLE, SUBMIT_DESIGN
 from app.verify import infer_budget
 
 EVALS_DIR = REPO_ROOT / "evals"
@@ -36,7 +37,15 @@ class Case(BaseModel):
     prompt: str = Field(min_length=10, max_length=2000)
     budget_usd: float | None = Field(default=None, gt=0)
     expect: Literal["design", "no_design"]
+    # no_design only: the report_infeasible reason a correct answer gives.
+    reason: Literal["over_budget", "not_in_catalog"] | None = None
     requirements: list[Requirement] = []
+
+    @model_validator(mode="after")
+    def _reason_matches_expect(self) -> "Case":
+        if (self.reason is not None) != (self.expect == "no_design"):
+            raise ValueError(f"case {self.id}: give a reason exactly when expect is no_design")
+        return self
 
     @property
     def effective_budget(self) -> float | None:
@@ -54,10 +63,15 @@ def load_cases(path: Path = CASES_PATH) -> list[Case]:
     return cases
 
 
-def load_reference(case_id: str, directory: Path = REFERENCES_DIR) -> dict[str, Any] | None:
-    """A hand-built submit_design input that passes verification, or None (no_design cases)."""
-    path = directory / f"{case_id}.json"
-    if not path.exists():
-        return None
-    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    return data
+def load_reference(
+    case_id: str, directory: Path = REFERENCES_DIR
+) -> tuple[str, dict[str, Any]] | None:
+    """The correct final tool call for a case, as (tool name, input): a hand-built
+    submit_design that passes verification (<id>.json), or a report_infeasible whose
+    evidence holds (<id>.infeasible.json)."""
+    for suffix, tool in ((".json", SUBMIT_DESIGN), (".infeasible.json", REPORT_INFEASIBLE)):
+        path = directory / f"{case_id}{suffix}"
+        if path.exists():
+            data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+            return tool, data
+    return None

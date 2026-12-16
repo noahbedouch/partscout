@@ -69,6 +69,9 @@ describe('App', () => {
           },
         ],
         signal_connections: [],
+        output_settings: [
+          { part_id: 'lm2596-buck-module', output: 'OUT+ (adjustable)', voltage: 5, unit: null },
+        ],
         notes: ['Power servos from a separate 5V supply.'],
         warnings: [{ check: 'i2c_address', severity: 'warning', message: 'Two sensors share 0x29' }],
         total_cost_usd: 12,
@@ -84,6 +87,7 @@ describe('App', () => {
         rejected_submissions: 1,
         verification_rounds: 2,
       },
+      infeasible: null,
     }
     mockFetch((url) => (url.endsWith('/designs') ? json(result) : json([servo])))
     render(<App />)
@@ -103,6 +107,44 @@ describe('App', () => {
     expect(screen.getByText(/some-regulator #2 \(VOUT\)/)).toHaveTextContent(
       'TowerPro SG90 Micro Servo (V+)',
     )
+    expect(screen.getByText(/Set lm2596-buck-module/)).toHaveTextContent('to 5V')
+  })
+
+  it('explains an over-budget request instead of showing a parts list', async () => {
+    const result: DesignResult = {
+      design: null,
+      infeasible: {
+        reason: 'over_budget',
+        explanation: 'Twelve servos cost more than the budget.',
+        minimum_parts: [{ part_id: 'towerpro-sg90', quantity: 12 }],
+        minimum_cost_usd: 36,
+        budget_usd: 20,
+        missing: [],
+      },
+      stats: {
+        model: 'claude-haiku-5-5',
+        iterations: 2,
+        tool_calls: 3,
+        input_tokens: 100,
+        output_tokens: 50,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        rejected_submissions: 0,
+        verification_rounds: 0,
+      },
+    }
+    mockFetch((url) => (url.endsWith('/designs') ? json(result) : json([servo])))
+    render(<App />)
+    await screen.findByText('Catalog (1 parts)')
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('What are you building?'), 'twelve servos for $20')
+    await user.click(screen.getByRole('button', { name: 'Design it' }))
+
+    expect(await screen.findByText("Can't build this from the catalog")).toBeInTheDocument()
+    expect(screen.getByText(/12× TowerPro SG90 Micro Servo/)).toBeInTheDocument()
+    expect(screen.getByText(/Checked:/)).toHaveTextContent('cost $36.00')
+    expect(screen.getByText(/agent's judgment/)).toBeInTheDocument()
+    expect(screen.queryByText('Parts list')).not.toBeInTheDocument()
   })
 
   it('shows the error message when the design request fails', async () => {
