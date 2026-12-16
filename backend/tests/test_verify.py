@@ -751,7 +751,41 @@ def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> No
         "terminal block. Keep each buck's servo group on its own wiring."
     ]
     errors, _ = check(sub, catalog)
-    assert any("routes power through adafruit-pca9685's rail" in e.message for e in errors)
+    assert any("describes power on adafruit-pca9685's rail" in e.message for e in errors)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        # Verbatim from live eval 391aca, where it got a correct design rejected.
+        "The PCA9685's V+ servo terminal is left unused because the servos are powered "
+        "directly from the regulators.",
+        "Leave the PCA9685's V+ terminal block unconnected.",
+        "Nothing connects to the PCA9685 servo terminal; the servos get power elsewhere.",
+        "The servos are not powered through the PCA9685's V+ rail.",
+    ],
+)
+def test_note_saying_an_unused_rail_is_unused_is_fine(catalog: Catalog, note: str) -> None:
+    sub = quadruped(2)
+    sub["notes"] = [note]
+    errors, _ = check(sub, catalog)
+    assert errors == []
+
+
+def test_note_saying_servos_are_not_powered_directly_routes_through_the_rail(
+    catalog: Catalog,
+) -> None:
+    sub = quadruped(2)
+    sub["notes"] = ["The servos are not powered directly but through the PCA9685's V+ terminal."]
+    errors, _ = check(sub, catalog)
+    assert any("no power connection uses that rail" in e.message for e in errors)
+
+
+def test_note_calling_a_used_rail_unused_is_an_error(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["notes"] = ["The PCA9685's V+ terminal is left unused."]
+    errors, _ = check(sub, catalog)
+    assert any("your power connections do use that rail" in e.message for e in errors)
 
 
 def test_note_putting_two_supplies_on_a_used_rail_is_an_error(catalog: Catalog) -> None:

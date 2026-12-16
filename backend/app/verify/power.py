@@ -69,6 +69,17 @@ GROUND_WORDS = re.compile(r"\b(?:grounds?|gnd)\b", re.IGNORECASE)
 RAIL_WORDS = re.compile(
     r"\b(?:terminal|servo rail|servo supply|header rail)\b|\bv\+", re.IGNORECASE
 )
+# A note saying a rail stays empty ("the V+ terminal is left unused", "nothing is
+# connected to the servo terminal", "servos are not powered through the V+ rail").
+RAIL_UNUSED = re.compile(
+    r"\b(?:unused|unconnected|disconnected|unpowered|empty)\b"
+    # "not powered directly" says the opposite: power does go through the rail.
+    r"|\bnot\s+(?:be\s+)?(?:used|connected|wired|powered|fed)\b(?!\s+(?:directly|straight))"
+    r"|\b(?:nothing|no\s+(?:wires?|power|supply|connection))\b[^.;]*?"
+    r"\b(?:to|on|into|connects?|connected|goes)\b"
+    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via)\b",
+    re.IGNORECASE,
+)
 PLURAL_SUPPLIES = re.compile(
     r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries)\b", re.IGNORECASE
 )
@@ -276,8 +287,9 @@ class PowerChecker:
     def check_note_rails(self) -> None:
         """Notes about a board's pass-through rail (a servo driver's V+ terminal) must
         agree with the checked wiring. Rejected: routing power through a rail the design
-        leaves unused, and several supplies on a rail at all (one rail takes one supply),
-        e.g. "the two bucks feed the servos through the PCA9685's terminal block"."""
+        leaves unused, calling a used rail unused, and several supplies on a rail at all
+        (one rail takes one supply), e.g. "the two bucks feed the servos through the
+        PCA9685's terminal block". Saying an unused rail is unused is fine."""
         for pid, part in self.ctx.parts.items():
             if not any(o.fed_by is not None for o in part.specs.power_outputs):
                 continue
@@ -290,15 +302,20 @@ class PowerChecker:
                 for clause in CLAUSE_BREAK.split(note):
                     if not (any(n in clause.lower() for n in names) and RAIL_WORDS.search(clause)):
                         continue
+                    says_unused = bool(RAIL_UNUSED.search(clause))
+                    if not used and says_unused:
+                        continue
                     if not used:
                         problem = "but no power connection uses that rail"
+                    elif says_unused:
+                        problem = "but your power connections do use that rail"
                     elif PLURAL_SUPPLIES.search(clause):
                         problem = "but a rail takes exactly one supply"
                     else:
                         continue
                     self.ctx.error(
                         "power_wiring",
-                        f"a note routes power through {pid}'s rail ({clause.strip()!r}), "
+                        f"a note describes power on {pid}'s rail ({clause.strip()!r}), "
                         f"{problem}; drop power routing from the notes (the power wiring is "
                         "generated from your power_connections)",
                     )
