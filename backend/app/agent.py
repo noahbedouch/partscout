@@ -45,7 +45,9 @@ With more than one unit of a supply (e.g. 2 regulators), set source_unit on each
 power connections; each unit has its own current limit and one load unit can't draw from two. \
 Servos plugged into a servo driver's headers draw from its shared V+ rail: connect them to \
 the driver's rail output and feed its V+ input from exactly one supply (use one driver board \
-per supply to split servos), or wire their power straight from a supply instead.
+per supply to split servos), or wire their power straight from a supply instead. Before \
+putting servos on one rail, add up their peak (stall) currents and compare the total with \
+the rail's max_current_ma; if it's over, spread them across boards or supplies.
 4. Respect the budget if one is given; it covers the catalog parts on the BOM. Prefer \
 cheaper parts when they meet the need. Don't state a total build cost in the notes: \
 items bought elsewhere aren't priced.
