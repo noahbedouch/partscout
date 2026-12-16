@@ -16,6 +16,9 @@ class Context:
     parts: dict[str, Part] = field(default_factory=dict)  # BOM parts found in the catalog
     qty: dict[str, int] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
+    # (part id, input name) -> highest volts any connection feeds that input; filled
+    # by the power checks, read by the logic-level check.
+    input_max_v: dict[tuple[str, str], float] = field(default_factory=dict)
 
     @classmethod
     def build(cls, design: Design, catalog: Catalog) -> "Context":

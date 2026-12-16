@@ -358,6 +358,8 @@ def summarize_part(part: Part) -> dict[str, Any]:
         "price_usd": part.price_usd,
         "logic_level": s.logic_level.value,
     }
+    if s.logic_supply is not None:
+        summary["logic_level_follows"] = s.logic_supply
     if s.power_inputs:
         summary["power_inputs"] = [
             p.model_dump(include={"name", "min_v", "max_v", "optional"}, exclude_defaults=True)

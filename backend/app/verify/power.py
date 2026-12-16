@@ -420,6 +420,14 @@ class PowerChecker:
                         f"{e.input.min_v:g}V near the end of its charge",
                     )
 
+    def record_input_voltages(self) -> None:
+        """Keep the highest voltage fed to each input, across every unit and feed, so a
+        board with several units is judged by its worst-fed one."""
+        for e in self.edges:
+            k = (e.load.id, e.input.name)
+            high = self.edge_range(e)[1]
+            self.ctx.input_max_v[k] = max(self.ctx.input_max_v.get(k, 0.0), high)
+
     def _check_adjustable(self, key: tuple[str, str, int], edges: list[Edge], label: str) -> None:
         source, out = edges[0].source, edges[0].output
         lo = max([out.min_v] + [e.input.min_v for e in edges])
@@ -761,6 +769,7 @@ def check_power(ctx: Context) -> None:
     checker.check_note_pooling()
     checker.check_note_rails()
     checker.check_voltages()
+    checker.record_input_voltages()
     checker.check_coverage()
     checker.check_current()
     checker.check_battery_runtime()

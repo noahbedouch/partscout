@@ -96,6 +96,10 @@ class PartSpecs(BaseModel):
     # when every listed input is a separate rail that must be powered (logic + motor).
     power_inputs_any_of: bool = False
     logic_level: LogicLevel = LogicLevel.NA
+    # The power input its signal lines are pulled up to (a PCA9685's I2C pull-ups go to
+    # VCC). Fed above 3.6V its signals sit at 5V, so a 3.3V part on them needs a level
+    # shifter; fed from 3.3V it keeps logic_level.
+    logic_supply: str | None = None
     current_typical_ma: float | None = Field(default=None, ge=0)
     current_peak_ma: float | None = Field(default=None, ge=0)
     power_outputs: list[PowerOutput] = []
@@ -105,11 +109,13 @@ class PartSpecs(BaseModel):
     attributes: dict[str, float | int | str | bool] = {}
 
     @model_validator(mode="after")
-    def _fed_by_names_an_input(self) -> "PartSpecs":
+    def _inputs_named_exist(self) -> "PartSpecs":
         names = {i.name for i in self.power_inputs}
         for out in self.power_outputs:
             if out.fed_by is not None and out.fed_by not in names:
                 raise ValueError(f"output {out.name!r} is fed_by unknown input {out.fed_by!r}")
+        if self.logic_supply is not None and self.logic_supply not in names:
+            raise ValueError(f"logic_supply names unknown input {self.logic_supply!r}")
         return self
 
 

@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from app.catalog import Catalog
-from app.models import Design, Issue
+from app.models import Design, Interface, InterfaceType, Issue
 from app.verify import infer_budget, power_steps, verify_design
 from app.verify.context import Context
 from app.verify.power import PowerChecker
@@ -796,3 +796,115 @@ def test_fed_by_must_name_an_input(catalog: Catalog) -> None:
     bad["power_outputs"][0]["fed_by"] = "nope"
     with pytest.raises(ValueError):
         type(pca.specs).model_validate(bad)
+
+
+# ---- logic level follows the logic supply ----------------------------------------
+
+VCC = "VCC (logic)"
+
+
+def pan_tilt(vcc_source: tuple[str, str] = ("usb-c-5v-3a-psu", "USB-C 5V")) -> dict[str, Any]:
+    """The pan-tilt design from live eval 0f5edd: a 3.3V Pi Zero 2 W drives a PCA9685
+    over I2C, and the USB supply feeds the Pi, the board's VCC, and its servo rail."""
+    return submission(
+        [
+            line("raspberry-pi-zero-2-w"),
+            line("adafruit-pca9685"),
+            line("usb-c-5v-3a-psu"),
+            line("towerpro-sg90", 2),
+        ],
+        [
+            power("usb-c-5v-3a-psu", "USB-C 5V", "raspberry-pi-zero-2-w", "micro-USB / 5V pin"),
+            power(*vcc_source, "adafruit-pca9685", VCC),
+            power("usb-c-5v-3a-psu", "USB-C 5V", "adafruit-pca9685", VPLUS),
+            power("adafruit-pca9685", RAIL, "towerpro-sg90", "V+", 2),
+        ],
+        [
+            signal("raspberry-pi-zero-2-w", "adafruit-pca9685", "i2c"),
+            signal("adafruit-pca9685", "towerpro-sg90", "pwm", 2),
+        ],
+    )
+
+
+def test_5v_logic_supply_on_a_3v3_bus_is_an_error(catalog: Catalog) -> None:
+    errors, _ = check(pan_tilt(), catalog)
+    (err,) = errors
+    assert err.check == "logic_level"
+    assert "adafruit-pca9685 (5V: its 'VCC (logic)' is fed 5.25V)" in err.message
+    assert "Power adafruit-pca9685's 'VCC (logic)' from 3.3V" in err.message
+
+
+def test_3v3_logic_supply_on_a_3v3_bus_passes(catalog: Catalog) -> None:
+    # Same design, servo rail unchanged, VCC moved to the Pi's 3.3V pin.
+    errors, warnings = check(pan_tilt(("raspberry-pi-zero-2-w", "3.3V pin")), catalog)
+    assert errors == []
+    assert "logic_level" not in checks(warnings)
+
+
+def test_5v_logic_supply_with_a_5v_controller_passes(catalog: Catalog) -> None:
+    sub = pan_tilt()
+    sub["bom_lines"][0] = line("arduino-uno-r3")
+    sub["power_connections"][0] = power(
+        "usb-c-5v-3a-psu", "USB-C 5V", "arduino-uno-r3", "USB / 5V pin (regulated)"
+    )
+    sub["signal_connections"][0] = signal("arduino-uno-r3", "adafruit-pca9685", "i2c")
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    assert "logic_level" not in checks(warnings)
+
+
+def test_one_board_of_two_on_5v_logic_supply_is_an_error(catalog: Catalog) -> None:
+    # Whichever order the feeds come in, the board on 5V decides.
+    for first_3v3 in (True, False):
+        sub = rail_quad(2)
+        sub["power_connections"] = [c for c in sub["power_connections"] if c["load_input"] != VCC]
+        feeds = [
+            power("raspberry-pi-pico", "3V3(OUT) pin", "adafruit-pca9685", VCC, 1),
+            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VCC, 1, unit=2),
+        ]
+        sub["power_connections"] += feeds if first_3v3 else feeds[::-1]
+        errors, _ = check(sub, catalog)
+        assert [e.check for e in errors] == ["logic_level"]
+        assert "fed 5V" in errors[0].message
+
+
+def test_logic_supply_must_name_an_input(catalog: Catalog) -> None:
+    pca = catalog.get("adafruit-pca9685")
+    assert pca is not None
+    with pytest.raises(ValueError, match="logic_supply names unknown input"):
+        pca.specs.model_validate({**pca.specs.model_dump(), "logic_supply": "VDD"})
+
+
+def test_i2c_shifting_needs_two_channels_per_bus(catalog: Catalog) -> None:
+    sub = pan_tilt()
+    sub["bom_lines"].append(line("sparkfun-logic-level-converter"))
+    sub["power_connections"] += [
+        power(
+            "raspberry-pi-zero-2-w",
+            "3.3V pin",
+            "sparkfun-logic-level-converter",
+            "LV (low side reference)",
+        ),
+        power(
+            "usb-c-5v-3a-psu",
+            "USB-C 5V",
+            "sparkfun-logic-level-converter",
+            "HV (high side reference)",
+        ),
+    ]
+    errors, warnings = check(sub, catalog)
+    # Its 4 channels cover SDA and SCL. Routing through it isn't modeled: only a warning.
+    assert errors == []
+    assert any("route these signals through the level shifter" in w.message for w in warnings)
+
+    shifter = catalog.get("sparkfun-logic-level-converter")
+    assert shifter is not None
+    one = shifter.specs.model_copy(
+        update={"interfaces_provided": [Interface(type=InterfaceType.LEVEL_SHIFT, count=1)]}
+    )
+    parts = [
+        shifter.model_copy(update={"specs": one}) if p.id == shifter.id else p
+        for p in catalog.all()
+    ]
+    errors, _ = check(sub, Catalog(parts))
+    assert any("2 signal lines need level shifting" in e.message for e in errors)

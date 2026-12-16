@@ -6,7 +6,7 @@ channels) are counted against capacity; shared buses (i2c, spi) aren't, but devi
 on one I2C bus with the same address are flagged.
 """
 
-from app.models import Category, InterfaceType, LogicLevel, SignalConnection
+from app.models import Category, InterfaceType, LogicLevel, Part, SignalConnection
 from app.verify.context import Context, provided, required
 
 SHARED_BUSES = {InterfaceType.I2C, InterfaceType.SPI, InterfaceType.USB}
@@ -18,6 +18,8 @@ NO_LOGIC_CHECK = {
     InterfaceType.USB,
 }
 CONTROLLERS = {Category.MICROCONTROLLER, Category.SBC}
+MAX_3V3_LOGIC_V = 3.6  # a logic supply above this puts the signal lines at 5V
+I2C_LINES = 2  # SDA and SCL: one shifted pair serves a whole bus
 
 
 def _units(ctx: Context, c: SignalConnection) -> int:
@@ -108,23 +110,65 @@ def _check_controller_pins(ctx: Context, valid: list[SignalConnection]) -> None:
             )
 
 
+def _supply_v(ctx: Context, part: Part) -> float | None:
+    """Volts on the input a part's signal lines are pulled up to, if it has one and
+    it's fed."""
+    if part.specs.logic_supply is None:
+        return None
+    return ctx.input_max_v.get((part.id, part.specs.logic_supply))
+
+
+def _level(ctx: Context, part: Part) -> LogicLevel:
+    """A part's logic level as wired: a part whose signals follow its logic supply
+    runs at 5V when that supply is above 3.3V logic range."""
+    volts = _supply_v(ctx, part)
+    if volts is not None and volts > MAX_3V3_LOGIC_V:
+        return LogicLevel.V5
+    return part.specs.logic_level
+
+
 def _check_logic_levels(ctx: Context, valid: list[SignalConnection]) -> None:
     mismatched: list[tuple[SignalConnection, int]] = []
+    shifted_buses: set[str] = set()
     for c in valid:
         if c.interface in NO_LOGIC_CHECK:
             continue
-        levels = {ctx.parts[c.provider].specs.logic_level, ctx.parts[c.consumer].specs.logic_level}
+        levels = {_level(ctx, ctx.parts[c.provider]), _level(ctx, ctx.parts[c.consumer])}
         if levels == {LogicLevel.V3_3, LogicLevel.V5}:
-            lines = _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
+            if c.interface == InterfaceType.I2C:
+                lines = 0 if c.provider in shifted_buses else I2C_LINES
+                shifted_buses.add(c.provider)
+            else:
+                lines = _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
             mismatched.append((c, lines))
     if not mismatched:
         return
 
+    def label(part: Part) -> str:
+        level = _level(ctx, part)
+        volts = _supply_v(ctx, part)
+        if level != part.specs.logic_level and volts is not None:
+            return f"{part.id} ({level.value}: its '{part.specs.logic_supply}' is fed {volts:g}V)"
+        return f"{part.id} ({level.value})"
+
     def describe(c: SignalConnection) -> str:
         p, q = ctx.parts[c.provider], ctx.parts[c.consumer]
-        return (
-            f"{p.id} ({p.specs.logic_level.value}) -> {q.id} ({q.specs.logic_level.value}) "
-            f"{c.interface.value}"
+        return f"{label(p)} -> {label(q)} {c.interface.value}"
+
+    # Parts that would be compatible if their logic supply came from 3.3V instead.
+    resuppliable = sorted(
+        {
+            f"{part.id}'s '{part.specs.logic_supply}'"
+            for c, _ in mismatched
+            for part in (ctx.parts[c.provider], ctx.parts[c.consumer])
+            if _level(ctx, part) != part.specs.logic_level
+        }
+    )
+    fix = "Add a level shifter or use parts with compatible logic"
+    if resuppliable:
+        fix = (
+            f"Power {' and '.join(resuppliable)} from 3.3V (e.g. the controller's 3.3V pin or "
+            "a 3.3V regulator), add a level shifter, or use parts with compatible logic"
         )
 
     channels = sum(
@@ -137,8 +181,7 @@ def _check_logic_levels(ctx: Context, valid: list[SignalConnection]) -> None:
     if channels == 0:
         ctx.error(
             "logic_level",
-            f"3.3V and 5V logic are connected directly: {links}. Add a level shifter or use "
-            "parts with compatible logic",
+            f"3.3V and 5V logic are connected directly: {links}. {fix}",
         )
     elif channels < needed:
         ctx.error(
