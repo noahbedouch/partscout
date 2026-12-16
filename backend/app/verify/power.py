@@ -78,6 +78,9 @@ RAIL_UNUSED = re.compile(
     r"|\b(?:nothing|no\s+(?:wires?|power|supply|connection))\b[^.;]*?"
     r"\b(?:to|on|into|connects?|connected|goes)\b"
     r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via)\b"
+    # "straight from the regulators, not the V+ terminal": a fragment that is only a
+    # negated mention of the rail ("not (from) the ...").
+    r"|^\s*(?:and\s+|but\s+)?not\s+(?:from\s+|on\s+|to\s+)?(?:the|its|a|any)\b"
     # "do not connect anything to the V+ terminal", but not "don't power them directly".
     r"|\b(?:do not|don't|never|must not|should not|shouldn't)\s+(?:\w+\s+){0,3}?"
     r"(?:connect|wire|plug|feed|power|attach|run|put)\w*\b(?!.*\b(?:directly|straight)\b)",

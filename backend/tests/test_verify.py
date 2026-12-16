@@ -801,6 +801,10 @@ def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> No
         "Nothing connects to the PCA9685 servo terminal; the servos get power elsewhere.",
         "The servos are not powered through the PCA9685's V+ rail.",
         "Do not connect anything to the PCA9685 V+ terminal.",
+        # Verbatim from live eval 3f7aa4, where it got a correct design rejected.
+        "Servo power comes straight from the regulators, not the PCA9685 V+ terminal, so "
+        "leave the PCA9685 V+ terminal block empty.",
+        "The servos are powered from the bucks, not from the PCA9685 servo rail.",
     ],
 )
 def test_note_saying_an_unused_rail_is_unused_is_fine(catalog: Catalog, note: str) -> None:
@@ -836,6 +840,21 @@ def test_unused_words_about_something_else_still_route_through_the_rail(
     sub["notes"] = [ROUTED_WITH_OTHER_UNUSED_WORDS]
     errors, _ = check(sub, catalog)
     assert errors == []
+
+
+def test_negated_rail_mention_contradicts_a_used_rail(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["notes"] = ["Servo power comes from the regulators, not the PCA9685 V+ terminal."]
+    errors, _ = check(sub, catalog)
+    assert any("your power connections do use that rail" in e.message for e in errors)
+
+
+def test_rail_mention_after_not_with_more_words_still_routes(catalog: Catalog) -> None:
+    # "not only ... but the V+ terminal": the rail fragment isn't a negated mention.
+    sub = quadruped(2)
+    sub["notes"] = ["Power comes not from the Pico but through the PCA9685 V+ terminal."]
+    errors, _ = check(sub, catalog)
+    assert any("no power connection uses that rail" in e.message for e in errors)
 
 
 def test_prohibition_on_the_rail_contradicts_a_used_rail(catalog: Catalog) -> None:
