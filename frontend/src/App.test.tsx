@@ -68,7 +68,10 @@ describe('App', () => {
             source_unit: 2,
           },
         ],
-        signal_connections: [],
+        signal_connections: [
+          // No quantity: every unit on the BOM, shown as 4x.
+          { provider: 'some-driver', consumer: 'towerpro-sg90', interface: 'pwm', quantity: null },
+        ],
         output_settings: [
           { part_id: 'lm2596-buck-module', output: 'OUT+ (adjustable)', voltage: 5, unit: null },
         ],
@@ -156,6 +159,9 @@ describe('App', () => {
     expect(screen.getByText(/split across supplies/)).toHaveTextContent('only to the supply listed')
     expect(screen.getByText(/not checked/)).toHaveTextContent('follow the power wiring')
     expect(screen.getByText(/Set lm2596-buck-module/)).toHaveTextContent('to 5V')
+    expect(screen.getByText(/some-driver →/)).toHaveTextContent(
+      'pwm some-driver → 4× TowerPro SG90 Micro Servo',
+    )
   })
 
   it('explains an over-budget request instead of showing a parts list', async () => {

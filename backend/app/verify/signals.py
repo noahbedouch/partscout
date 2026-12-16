@@ -70,6 +70,12 @@ def _check_coverage(ctx: Context, valid: list[SignalConnection]) -> None:
                 continue
             need = ctx.qty[pid]
             got = served.get((pid, req.type), 0)
+            if got > need:
+                ctx.error(
+                    "interface_capacity",
+                    f"signal connections give {req.type.value} to {got} {pid} but the BOM has "
+                    f"{need}; give each unit exactly one connection",
+                )
             if got < need:
                 ctx.error(
                     "interface_missing",

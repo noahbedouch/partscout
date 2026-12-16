@@ -975,10 +975,9 @@ def test_duplicate_signal_rows_merge_into_one(catalog: Catalog) -> None:
         ]
     )
     design = build(sub, catalog)
-    # The totals cover every unit, so the merged rows mean "all of them".
     assert [(c.provider, c.consumer, c.quantity) for c in design.signal_connections] == [
-        ("raspberry-pi-pico", "adafruit-drv8833", None),
-        ("adafruit-drv8833", "adafruit-tt-motor-200rpm", None),
+        ("raspberry-pi-pico", "adafruit-drv8833", 2),
+        ("adafruit-drv8833", "adafruit-tt-motor-200rpm", 4),
     ]
     errors, warnings = check(sub, catalog)
     assert errors == []
@@ -1017,3 +1016,11 @@ def test_merged_rows_serving_more_units_than_the_bom_is_an_error(catalog: Catalo
     )
     errors, _ = check(sub, catalog)
     assert any("serves 3 adafruit-drv8833 but the BOM has only 2" in e.message for e in errors)
+
+
+def test_units_served_by_several_providers_more_than_once_is_an_error(catalog: Catalog) -> None:
+    # 12 servos on the PCA9685 plus one more assignment straight from the Pico.
+    sub = quadruped(2)
+    sub["signal_connections"].append(signal("raspberry-pi-pico", "towerpro-mg90s", "pwm", 1))
+    errors, _ = check(sub, catalog)
+    assert any("give pwm to 13 towerpro-mg90s but the BOM has 12" in e.message for e in errors)

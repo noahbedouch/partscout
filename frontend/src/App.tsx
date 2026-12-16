@@ -282,13 +282,21 @@ export default function App() {
                   routed through a level shifter aren't; see the warnings.
                 </p>
                 <ul className="wiring">
-                  {design.signal_connections.map((c) => (
-                    <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
-                      <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
-                      {c.quantity ? `${c.quantity}× ` : ''}
-                      {name(c.consumer)}
-                    </li>
-                  ))}
+                  {design.signal_connections.map((c) => {
+                    // No quantity means every unit of the consumer on the BOM.
+                    const units =
+                      c.quantity ??
+                      design.bom_lines
+                        .filter((line) => line.part_id === c.consumer)
+                        .reduce((sum, line) => sum + line.quantity, 0)
+                    return (
+                      <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
+                        <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
+                        {units > 1 || c.quantity ? `${units}× ` : ''}
+                        {name(c.consumer)}
+                      </li>
+                    )
+                  })}
                 </ul>
               </>
             )}

@@ -225,7 +225,9 @@ class Design(BaseModel):
         """Rows naming the same provider, consumer, and interface become one row whose
         quantity is their total ("Pico pwm -> 1 DRV8833" twice is "-> 2 DRV8833"), so
         the verifier, the UI, and the evals all see one row per link. Rows that all
-        mean every unit (quantity None) are the same row repeated."""
+        mean every unit (quantity None) are the same row repeated; otherwise None counts
+        as every unit of the consumer on the BOM. The total is kept explicit, even above
+        the BOM count, so the verifier can flag over-allocation."""
         counts: dict[str, int] = {}
         for b in self.bom_lines:
             counts[b.part_id] = counts.get(b.part_id, 0) + b.quantity
@@ -239,9 +241,7 @@ class Design(BaseModel):
             quantity: int | None = None
             if any(r.quantity is not None for r in rows):
                 units = counts.get(consumer, 0)
-                total = sum(r.quantity or units for r in rows)
-                # Left as a total above the BOM count so the verifier can flag it.
-                quantity = None if total == units else total
+                quantity = sum(r.quantity or units for r in rows)
             merged.append(
                 SignalConnection(
                     provider=provider, consumer=consumer, interface=interface, quantity=quantity
