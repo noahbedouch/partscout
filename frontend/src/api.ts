@@ -75,6 +75,7 @@ export interface PowerStep {
   loads: PowerLoad[]
   peak_ma: number
   max_ma: number
+  max_estimated: boolean // max_ma is an estimate, not a manufacturer rating
 }
 
 export interface Issue {

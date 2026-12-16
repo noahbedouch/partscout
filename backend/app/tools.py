@@ -360,7 +360,9 @@ def summarize_part(part: Part) -> dict[str, Any]:
     }
     if s.power_inputs:
         summary["power_inputs"] = [
-            {"name": p.name, "min_v": p.min_v, "max_v": p.max_v} for p in s.power_inputs
+            p.model_dump(include={"name", "min_v", "max_v", "optional"}, exclude_defaults=True)
+            | {"name": p.name, "min_v": p.min_v, "max_v": p.max_v}
+            for p in s.power_inputs
         ]
         if len(s.power_inputs) > 1:
             summary["power_inputs_needed"] = "any one" if s.power_inputs_any_of else "all"
@@ -369,8 +371,17 @@ def summarize_part(part: Part) -> dict[str, Any]:
     if s.power_outputs:
         summary["power_outputs"] = [
             o.model_dump(
-                include={"name", "min_v", "max_v", "max_current_ma", "capacity_mah"},
+                include={
+                    "name",
+                    "min_v",
+                    "max_v",
+                    "max_current_ma",
+                    "capacity_mah",
+                    "fed_by",
+                    "current_estimated",
+                },
                 exclude_none=True,
+                exclude_defaults=True,
             )
             for o in s.power_outputs
         ]

@@ -247,15 +247,6 @@ export default function App() {
                   {design.power_steps.some((s) => s.source_unit !== null) &&
                     ' Numbered supplies are separate: never connect their outputs together.'}
                 </p>
-                {splitLoads.length > 0 && (
-                  <p className="notice">
-                    {splitLoads.map(name).join(', ')}{' '}
-                    {splitLoads.length === 1 ? 'is' : 'are'} split across supplies. Run each
-                    one's power wire straight to the supply listed for it, not through a board's
-                    shared power rail (like a servo driver's V+ terminal): the checks don't model
-                    those rails, so that routing isn't verified.
-                  </p>
-                )}
                 <ul className="wiring">
                   {design.power_steps.map((s) => (
                     <li key={`${s.source}-${s.source_output}-${s.source_unit ?? 1}`}>
@@ -268,10 +259,19 @@ export default function App() {
                       {s.loads
                         .map((l) => `${l.quantity > 1 ? `${l.quantity}× ` : ''}${name(l.part_id)} (${l.input})`)
                         .join(', ')}
-                      . Peak {formatAmps(s.peak_ma)} of {formatAmps(s.max_ma)}.
+                      . Peak {formatAmps(s.peak_ma)} of {formatAmps(s.max_ma)}
+                      {s.max_estimated ? ' (estimated limit, not a rating)' : ''}.
                     </li>
                   ))}
                 </ul>
+                {splitLoads.length > 0 && (
+                  <p className="notice">
+                    {splitLoads.map(name).join(', ')}{' '}
+                    {splitLoads.length === 1 ? 'is' : 'are'} split across supplies. Wire each
+                    group only to the supply listed for it. A group listed under a board's header
+                    rail plugs into that board; the others must stay off it.
+                  </p>
+                )}
               </>
             )}
             {design.signal_connections.length > 0 && (

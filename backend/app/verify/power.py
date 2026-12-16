@@ -8,6 +8,10 @@ load can't share its current across two separate supplies. A step-down regulator
 input current is its output power divided by the input voltage and efficiency, so a
 5V 4A load on a 7.4V battery draws ~3A.
 
+Pass-through outputs (a PCA9685's servo headers, fed by its V+ terminal) carry
+whatever feeds their input: their voltage comes from that supply, and their load is
+drawn through that input, so one rail can't be fed by two supplies.
+
 Adjustable outputs (an LM2596 buck) run at the voltage the design sets in
 output_settings. That one number is what the checks use and what the builder is told
 to dial in, so the verifier, the notes, and the UI can't disagree about it.
@@ -60,6 +64,14 @@ SUPPLY_WORDS = re.compile(
 # What makes a tie about power rather than ground: it names outputs or a rail.
 OUTPUT_WORDS = re.compile(r"\b(?:outputs?|rails?|vout)\b|\bv\+", re.IGNORECASE)
 GROUND_WORDS = re.compile(r"\b(?:grounds?|gnd)\b", re.IGNORECASE)
+# A note routing power through a board's pass-through rail ("through the PCA9685's servo
+# supply terminal block").
+RAIL_WORDS = re.compile(
+    r"\b(?:terminal|servo rail|servo supply|header rail)\b|\bv\+", re.IGNORECASE
+)
+PLURAL_SUPPLIES = re.compile(
+    r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries)\b", re.IGNORECASE
+)
 # A prohibition right before the joining verb ("do not wire them in parallel"), not a
 # reason elsewhere in the sentence ("to avoid brownouts, wire them in parallel").
 NEGATION = re.compile(
@@ -261,6 +273,37 @@ class PowerChecker:
                     )
                     break
 
+    def check_note_rails(self) -> None:
+        """Notes about a board's pass-through rail (a servo driver's V+ terminal) must
+        agree with the checked wiring. Rejected: routing power through a rail the design
+        leaves unused, and several supplies on a rail at all (one rail takes one supply),
+        e.g. "the two bucks feed the servos through the PCA9685's terminal block"."""
+        for pid, part in self.ctx.parts.items():
+            if not any(o.fed_by is not None for o in part.specs.power_outputs):
+                continue
+            used = any(e.source.id == pid and e.output.fed_by is not None for e in self.edges)
+            names = {part.id, part.mpn.split()[0].lower()}
+            names |= {
+                w.strip("()").lower() for w in part.name.split() if any(c.isdigit() for c in w)
+            }
+            for note in self.ctx.design.notes:
+                for clause in CLAUSE_BREAK.split(note):
+                    if not (any(n in clause.lower() for n in names) and RAIL_WORDS.search(clause)):
+                        continue
+                    if not used:
+                        problem = "but no power connection uses that rail"
+                    elif PLURAL_SUPPLIES.search(clause):
+                        problem = "but a rail takes exactly one supply"
+                    else:
+                        continue
+                    self.ctx.error(
+                        "power_wiring",
+                        f"a note routes power through {pid}'s rail ({clause.strip()!r}), "
+                        f"{problem}; drop power routing from the notes (the power wiring is "
+                        "generated from your power_connections)",
+                    )
+                    return
+
     def check_note_settings(self) -> None:
         """Notes are free text from the model. Once a design has output settings, those
         are the only place a voltage to dial in may appear (the UI shows them), so a note
@@ -295,11 +338,8 @@ class PowerChecker:
                 nominal = low = upstream
                 supply = f"{self.name(e.source, e.source_unit)} (set to {upstream:g}V)"
             else:
-                nominal = e.output.nominal_v or (e.output.min_v + e.output.max_v) / 2
-                low = e.output.min_v
-                supply = (
-                    f"{e.source.id} '{e.output.name}' ({fmt_v(e.output.min_v, e.output.max_v)})"
-                )
+                low, high, nominal = self.edge_range(e)
+                supply = f"{e.source.id} '{e.output.name}' ({fmt_v(low, high)})"
             if nominal < need:
                 self.ctx.error(
                     "voltage",
@@ -312,6 +352,34 @@ class PowerChecker:
                     f"{label} drops below {v_out:g}V when {e.source.id} falls under {need:g}V "
                     "near the end of its charge",
                 )
+
+    # ---- voltage ranges ---------------------------------------------------------
+
+    def out_range(
+        self, part: Part, out: PowerOutput, unit: int, seen: frozenset[str] = frozenset()
+    ) -> tuple[float, float, float]:
+        """(lowest, highest, nominal) volts an output delivers. A pass-through output
+        delivers what feeds its input; an adjustable one delivers its setting."""
+        if self.adjustable(part, out):
+            setting = self.settings.get((part.id, out.name, unit))
+            if setting is not None:
+                return (setting, setting, setting)
+        if out.fed_by is not None and part.id not in seen:
+            feeds = [e for e in self.edges if e.load.id == part.id and e.input.name == out.fed_by]
+            if feeds:
+                ranges = [
+                    self.out_range(e.source, e.output, e.source_unit, seen | {part.id})
+                    for e in feeds
+                ]
+                return (
+                    min(r[0] for r in ranges),
+                    max(r[1] for r in ranges),
+                    min(r[2] for r in ranges),
+                )
+        return (out.min_v, out.max_v, out.nominal_v or (out.min_v + out.max_v) / 2)
+
+    def edge_range(self, e: Edge) -> tuple[float, float, float]:
+        return self.out_range(e.source, e.output, e.source_unit)
 
     # ---- voltage --------------------------------------------------------------
 
@@ -332,19 +400,19 @@ class PowerChecker:
             if self.adjustable(source, out):
                 self._check_adjustable(key, edges, label)
                 continue
-            nominal = out.nominal_v or (out.min_v + out.max_v) / 2
+            low, high, nominal = self.out_range(source, out, key[2])
             self.set_voltage[key] = nominal
             for e in edges:
                 where = (
-                    f"{source.id} '{out.name}' ({fmt_v(out.min_v, out.max_v)}) for "
+                    f"{source.id} '{out.name}' ({fmt_v(low, high)}) for "
                     f"{e.load.id} '{e.input.name}' ({fmt_v(e.input.min_v, e.input.max_v)})"
                 )
-                if out.max_v > e.input.max_v:
+                if high > e.input.max_v:
                     # Over-voltage damages parts: always an error.
                     self.ctx.error("voltage", f"voltage too high: {where}")
                 elif nominal < e.input.min_v:
                     self.ctx.error("voltage", f"voltage too low: {where}")
-                elif out.min_v < e.input.min_v:
+                elif low < e.input.min_v:
                     # A battery sagging below the minimum near empty: the part cuts out early.
                     self.ctx.warn(
                         "voltage",
@@ -388,7 +456,7 @@ class PowerChecker:
         """Worst-case voltage a load sees on this edge (lowest, so highest current)."""
         if edge.source.specs.attributes.get("adjustable") and edge.key in self.set_voltage:
             return self.set_voltage[edge.key]
-        return edge.output.min_v
+        return self.edge_range(edge)[0]
 
     # ---- every part powered ---------------------------------------------------
 
@@ -421,13 +489,43 @@ class PowerChecker:
             else:
                 for i in inputs:
                     got = fed.get((pid, i.name), 0)
+                    rail_units = {
+                        e.source_unit
+                        for e in self.edges
+                        if e.source.id == pid and e.output.fed_by == i.name
+                    }
+                    if i.optional and rail_units and need > 1 and 0 < got < need:
+                        # Connections can't say which unit a feed reaches, so with several
+                        # units and their pass-through outputs in use, feed every unit.
+                        ctx.error(
+                            "power_missing",
+                            f"{pid} input '{i.name}' is fed for {got} of {need} units while "
+                            f"their pass-through outputs are in use; feed it on every unit "
+                            "(a connection can't say which unit it reaches)",
+                        )
+                        continue
+                    if i.optional and got == 0:
+                        # Fine unless something draws from an output it feeds.
+                        used = [
+                            e.output.name
+                            for e in self.edges
+                            if e.source.id == pid and e.output.fed_by == i.name
+                        ]
+                        if used:
+                            ctx.error(
+                                "power_missing",
+                                f"{pid} '{used[0]}' carries power from its input '{i.name}' "
+                                f"({fmt_v(i.min_v, i.max_v)}), which nothing feeds; power it "
+                                "from one supply",
+                            )
+                        continue
                     if got > need:
                         ctx.error(
                             "power_excess",
                             f"{pid} input '{i.name}' has {got} power feeds for {need} units; "
                             "feed each unit's input exactly once",
                         )
-                    elif got < need:
+                    elif got < need and not i.optional:
                         ctx.error(
                             "power_missing",
                             f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
@@ -471,19 +569,27 @@ class PowerChecker:
         s = part.specs
         qty = self.ctx.qty[part.id]
         draw = Draw()
-        if self.own_input(part, inp):
+        own = self.own_input(part, inp)
+        if own:
             typ = s.current_typical_ma or 0
             draw.add(Draw(typ, s.current_peak_ma or typ))
-            for out in s.power_outputs:
-                downstream = self.output_load(part, out, unit, path)
-                v_out = self.set_voltage.get((part.id, out.name, unit), out.max_v)
-                topology = str(s.attributes.get("topology", ""))
-                if topology in SWITCHING:
-                    eff = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
-                    factor = v_out / (v_in * eff)
-                else:
-                    factor = 1.0  # linear regulators and pass-through pins: current in = out
-                draw.add(downstream, factor)
+        for out in s.power_outputs:
+            if out.fed_by is not None:
+                # A pass-through output's load comes through the input that feeds it.
+                if out.fed_by == inp.name:
+                    draw.add(self.output_load(part, out, unit, path))
+                continue
+            if not own:
+                continue
+            downstream = self.output_load(part, out, unit, path)
+            v_out = self.set_voltage.get((part.id, out.name, unit), out.max_v)
+            topology = str(s.attributes.get("topology", ""))
+            if topology in SWITCHING:
+                eff = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
+                factor = v_out / (v_in * eff)
+            else:
+                factor = 1.0  # linear regulators and board power pins: current in = out
+            draw.add(downstream, factor)
         if self.motor_input(part, inp):
             # Motor channels aren't assigned to driver units, so split motor current evenly.
             draw.add(self.motor_draw(part), 1 / qty)
@@ -531,6 +637,13 @@ class PowerChecker:
 
     def check_current(self) -> None:
         outputs = {e.key: (e.source, e.output) for e in self.edges}
+        estimated = {(s.id, o.name): o for s, o in outputs.values() if o.current_estimated}
+        for (pid, name), out in sorted(estimated.items()):
+            self.ctx.warn(
+                "power_current",
+                f"{pid} '{name}' is checked against an estimated {fmt_ma(out.max_current_ma)} "
+                "limit, not a manufacturer rating; keep the load well under it",
+            )
         for key, (source, out) in outputs.items():
             unit = key[2]
             load = self.output_load(source, out, unit, frozenset())
@@ -622,10 +735,8 @@ class PowerChecker:
         for e in self.edges:
             if e.load.id != driver.id or not self.motor_input(driver, e.input):
                 continue
-            if self.adjustable(e.source, e.output) and e.key in self.set_voltage:
-                lo = hi = self.set_voltage[e.key] - drop
-            else:
-                lo, hi = e.output.min_v - drop, e.output.max_v - drop
+            low, high, _ = self.edge_range(e)
+            lo, hi = low - drop, high - drop
             if hi > rating.max_v:
                 # Over-voltage damages parts, motors included: an error, like any other input.
                 self.ctx.error(
@@ -648,6 +759,7 @@ def check_power(ctx: Context) -> None:
     checker.resolve_settings()
     checker.check_note_settings()
     checker.check_note_pooling()
+    checker.check_note_rails()
     checker.check_voltages()
     checker.check_coverage()
     checker.check_current()
@@ -673,7 +785,8 @@ def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
         if checker.adjustable(source, out):
             voltage = f"{checker.set_voltage[key]:g}V (set)"
         else:
-            voltage = fmt_v(out.min_v, out.max_v)
+            low, high, _ = checker.out_range(source, out, unit)
+            voltage = fmt_v(low, high)
         load = checker.output_load(source, out, unit, frozenset())
         steps.append(
             PowerStep(
@@ -687,6 +800,7 @@ def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
                 ],
                 peak_ma=round(load.peak),
                 max_ma=out.max_current_ma,
+                max_estimated=out.current_estimated,
             )
         )
     return steps

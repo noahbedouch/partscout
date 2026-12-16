@@ -39,7 +39,10 @@ Signals: every interface a part requires comes from a part that provides it, wit
 exceeding its count; 5V-only and 3.3V-only parts can't share signals without a level \
 shifter; servos and motors run through driver boards, not straight from logic pins. \
 With more than one unit of a supply (e.g. 2 regulators), set source_unit on each of its \
-power connections; each unit has its own current limit and one load unit can't draw from two.
+power connections; each unit has its own current limit and one load unit can't draw from two. \
+Servos plugged into a servo driver's headers draw from its shared V+ rail: connect them to \
+the driver's rail output and feed its V+ input from exactly one supply (use one driver board \
+per supply to split servos), or wire their power straight from a supply instead.
 4. Respect the budget if one is given; it covers the catalog parts on the BOM. Prefer \
 cheaper parts when they meet the need. Don't state a total build cost in the notes: \
 items bought elsewhere aren't priced.

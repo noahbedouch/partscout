@@ -321,10 +321,14 @@
       "category": "servo_driver",
       "price_usd": 14.95,
       "url": "https://www.adafruit.com/product/815",
-      "description": "Drives up to 16 servos over I2C using only two pins from the controller. Logic and servo power are separate: VCC powers the chip, V+ carries servo power (up to 6V) through the terminal block. Works with 3.3V or 5V controllers. Chainable via address jumpers.",
+      "description": "Drives up to 16 servos over I2C using only two pins from the controller. Logic and servo power are separate: VCC powers the chip, and the V+ terminal block feeds one shared rail to all 16 servo headers (up to 6V). Servos plugged into the headers all draw from that rail, so it takes one supply. The rail's current limit here is an estimate; the board isn't formally rated. Works with 3.3V or 5V controllers. Chainable via address jumpers.",
       "specs": {
         "power_inputs": [
-          {"name": "VCC (logic)", "min_v": 2.3, "max_v": 5.5}
+          {"name": "VCC (logic)", "min_v": 2.3, "max_v": 5.5},
+          {"name": "V+ (servo rail)", "min_v": 4.8, "max_v": 6.0, "optional": true}
+        ],
+        "power_outputs": [
+          {"name": "Servo headers (V+ rail)", "min_v": 4.8, "max_v": 6.0, "max_current_ma": 5000, "fed_by": "V+ (servo rail)", "current_estimated": true}
         ],
         "logic_level": "3.3V/5V",
         "current_typical_ma": 10,

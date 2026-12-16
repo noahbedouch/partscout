@@ -642,3 +642,157 @@ def test_notes_may_tie_grounds(catalog: Catalog, note: str) -> None:
     sub["notes"] = [note]
     errors, _ = check(sub, catalog)
     assert errors == []
+
+
+# ---- servo driver rail (pass-through power) -----------------------------------------
+
+RAIL = "Servo headers (V+ rail)"
+VPLUS = "V+ (servo rail)"
+
+
+def rail_quad(boards: int = 2) -> dict[str, Any]:
+    """12 servos plugged into PCA9685 headers. With two boards, each board's V+ rail
+    gets its own regulator and carries 6 servos: the split the boards can actually do."""
+    sub = quadruped(2)
+    sub["bom_lines"][1] = line("adafruit-pca9685", boards)
+    feeds = (
+        [
+            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, 1, unit=1),
+            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, 1, unit=2),
+        ]
+        if boards == 2
+        else [power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, unit=1)]
+    )
+    servos = (
+        [
+            power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6, unit=1),
+            power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6, unit=2),
+        ]
+        if boards == 2
+        else [power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+")]
+    )
+    sub["power_connections"] = [
+        power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
+        *feeds,
+        *servos,
+        power("pololu-d36v50f5", "VOUT", "raspberry-pi-pico", "VSYS pin", unit=2),
+        power("raspberry-pi-pico", "3V3(OUT) pin", "adafruit-pca9685", "VCC (logic)"),
+        power("raspberry-pi-pico", "3V3(OUT) pin", "adafruit-vl53l0x", "VIN"),
+    ]
+    return sub
+
+
+def test_two_boards_each_on_their_own_regulator_pass(catalog: Catalog) -> None:
+    errors, warnings = check(rail_quad(2), catalog)
+    assert errors == []
+    assert any("estimated 5.00A limit" in w.message for w in warnings)
+    steps = power_steps(build(rail_quad(2), catalog), catalog)
+    rails = [st for st in steps if st.source_output == RAIL]
+    assert [(st.source_unit, st.voltage, st.peak_ma, st.max_estimated) for st in rails] == [
+        (1, "5V", 4200, True),
+        (2, "5V", 4200, True),
+    ]
+    reg1 = next(st for st in steps if st.source == "pololu-d36v50f5" and st.source_unit == 1)
+    # The regulator carries what its board's rail carries, plus nothing else.
+    assert [(ld.part_id, ld.input) for ld in reg1.loads] == [("adafruit-pca9685", VPLUS)]
+    assert reg1.peak_ma == 4200
+
+
+def test_one_rail_fed_by_two_regulators_is_an_error(catalog: Catalog) -> None:
+    sub = rail_quad(1)
+    sub["power_connections"].insert(
+        2, power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, unit=2)
+    )
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_excess" and VPLUS in e.message for e in errors)
+
+
+def test_twelve_servos_overload_one_rail(catalog: Catalog) -> None:
+    errors, _ = check(rail_quad(1), catalog)
+    overloaded = {e.message.split("'")[0].strip() for e in errors if e.check == "power_current"}
+    assert overloaded == {"adafruit-pca9685", "pololu-d36v50f5 #1"}
+
+
+def test_rail_in_use_needs_its_input_powered(catalog: Catalog) -> None:
+    sub = rail_quad(1)
+    sub["power_connections"] = [c for c in sub["power_connections"] if c["load_input"] != VPLUS]
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_missing" and "which nothing feeds" in e.message for e in errors)
+
+
+def test_two_boards_with_one_feed_cant_power_both_rails(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["power_connections"].pop(2)  # drop regulator #2 -> board V+
+    errors, _ = check(sub, catalog)
+    assert any("fed for 1 of 2 units" in e.message for e in errors)
+
+
+def test_rail_voltage_comes_from_its_feed(catalog: Catalog) -> None:
+    sub = rail_quad(1)
+    sub["power_connections"][1] = power("lipo-2s-2200-25c", "Pack", "adafruit-pca9685", VPLUS)
+    errors, _ = check(sub, catalog)
+    # 8.4V on the 6V V+ input, and passed through to the 6V servos.
+    too_high = [e.message for e in errors if "voltage too high" in e.message]
+    assert any(VPLUS in m for m in too_high)
+    assert any(RAIL in m and "6.4-8.4V" in m for m in too_high)
+
+
+def test_unused_optional_rail_is_fine(catalog: Catalog) -> None:
+    # The original quadruped powers servos straight from the regulators: V+ stays empty.
+    errors, _ = check(quadruped(2), catalog)
+    assert errors == []
+
+
+def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> None:
+    # Verbatim from the live eval: the servos are wired straight to the regulators.
+    sub = quadruped(2)
+    sub["notes"] = [
+        "Servo power comes from the two 5V bucks through the PCA9685's servo supply "
+        "terminal block. Keep each buck's servo group on its own wiring."
+    ]
+    errors, _ = check(sub, catalog)
+    assert any("routes power through adafruit-pca9685's rail" in e.message for e in errors)
+
+
+def test_note_putting_two_supplies_on_a_used_rail_is_an_error(catalog: Catalog) -> None:
+    # Six servos on board #1's rail (regulator #1), six wired straight to regulator #2.
+    sub = rail_quad(1)
+    sub["power_connections"] = [
+        c
+        for c in sub["power_connections"]
+        if not (c["source"] == "adafruit-pca9685" and c["load"] == "towerpro-mg90s")
+    ]
+    sub["power_connections"] += [
+        power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6),
+        power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 6, unit=2),
+    ]
+    errors, _ = check(sub, catalog)
+    assert errors == []
+    sub["notes"] = [
+        "Servo power comes from the two 5V bucks through the PCA9685's servo supply terminal block."
+    ]
+    errors, _ = check(sub, catalog)
+    assert any("a rail takes exactly one supply" in e.message for e in errors)
+
+
+def test_notes_about_the_boards_logic_power_are_fine(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["notes"] = ["Power the PCA9685 logic (VCC) from the Pico's 3.3V pin."]
+    errors, _ = check(sub, catalog)
+    assert errors == []
+
+
+def test_note_about_a_rail_in_use_is_fine(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["notes"] = ["Each PCA9685 gets its own regulator on its V+ terminal block."]
+    errors, _ = check(sub, catalog)
+    assert errors == []
+
+
+def test_fed_by_must_name_an_input(catalog: Catalog) -> None:
+    pca = catalog.get("adafruit-pca9685")
+    assert pca is not None
+    bad = pca.specs.model_dump()
+    bad["power_outputs"][0]["fed_by"] = "nope"
+    with pytest.raises(ValueError):
+        type(pca.specs).model_validate(bad)

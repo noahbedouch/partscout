@@ -56,6 +56,9 @@ class PowerInput(BaseModel):
     name: str
     min_v: float = Field(gt=0)
     max_v: float = Field(gt=0)
+    # Can be left unpowered, e.g. a servo driver's V+ rail when the servos are powered
+    # directly. If an output fed by it is used, it must be powered.
+    optional: bool = False
 
     @model_validator(mode="after")
     def _range_ok(self) -> "PowerInput":
@@ -73,6 +76,12 @@ class PowerOutput(BaseModel):
     nominal_v: float | None = None
     max_current_ma: float = Field(gt=0)
     capacity_mah: float | None = None  # batteries only
+    # Pass-through outputs: the name of the input this output carries straight through
+    # (a servo driver's V+ terminal -> its servo headers). Its voltage is whatever feeds
+    # that input, and its load is drawn through that input. None = the part's own output.
+    fed_by: str | None = None
+    # max_current_ma is our estimate, not a manufacturer rating.
+    current_estimated: bool = False
 
     @model_validator(mode="after")
     def _range_ok(self) -> "PowerOutput":
@@ -94,6 +103,14 @@ class PartSpecs(BaseModel):
     interfaces_required: list[Interface] = []
     # Category-specific extras: torque_kg_cm, range_cm, stall_current_ma, ...
     attributes: dict[str, float | int | str | bool] = {}
+
+    @model_validator(mode="after")
+    def _fed_by_names_an_input(self) -> "PartSpecs":
+        names = {i.name for i in self.power_inputs}
+        for out in self.power_outputs:
+            if out.fed_by is not None and out.fed_by not in names:
+                raise ValueError(f"output {out.name!r} is fed_by unknown input {out.fed_by!r}")
+        return self
 
 
 class Part(BaseModel):
@@ -173,6 +190,7 @@ class PowerStep(BaseModel):
     loads: list[PowerLoad]
     peak_ma: float  # worst-case draw of everything downstream
     max_ma: float  # what the output can supply
+    max_estimated: bool = False  # max_ma is an estimate, not a rating
 
 
 class Issue(BaseModel):

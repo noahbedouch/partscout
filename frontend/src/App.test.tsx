@@ -83,6 +83,7 @@ describe('App', () => {
             loads: [{ part_id: 'towerpro-sg90', input: 'V+', quantity: 4 }],
             peak_ma: 2600,
             max_ma: 5500,
+            max_estimated: false,
           },
           {
             source: 'some-regulator',
@@ -96,6 +97,7 @@ describe('App', () => {
             ],
             peak_ma: 1300,
             max_ma: 5500,
+            max_estimated: true,
           },
           {
             source: 'some-board',
@@ -105,6 +107,7 @@ describe('App', () => {
             loads: [{ part_id: 'pololu-a4988', input: 'VDD', quantity: 1 }],
             peak_ma: 8,
             max_ma: 300,
+            max_estimated: false,
           },
         ],
         total_cost_usd: 12,
@@ -144,11 +147,13 @@ describe('App', () => {
     // Power wiring comes from the generated steps, with catalog names where known.
     const step = screen.getByText(/feeds 4×/)
     expect(step).toHaveTextContent('some-regulator #2 (VOUT, 5V) feeds 4× TowerPro SG90 Micro Servo (V+)')
-    expect(step).toHaveTextContent('Peak 2.60A of 5.50A')
+    expect(step).toHaveTextContent('Peak 2.60A of 5.50A.')
+    expect(screen.getByText(/feeds 2×/)).toHaveTextContent('(estimated limit, not a rating)')
     expect(screen.getByText(/never connect their outputs together/)).toBeInTheDocument()
     expect(screen.getByText(/split across supplies/)).toHaveTextContent(
       /^TowerPro SG90 Micro Servo is split across supplies/,
     )
+    expect(screen.getByText(/split across supplies/)).toHaveTextContent('only to the supply listed')
     expect(screen.getByText(/not checked/)).toHaveTextContent('follow the power wiring')
     expect(screen.getByText(/Set lm2596-buck-module/)).toHaveTextContent('to 5V')
   })
