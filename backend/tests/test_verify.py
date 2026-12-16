@@ -363,10 +363,29 @@ def test_missing_rail_unit_is_one_error(catalog: Catalog) -> None:
     ]
     errors, _ = check(sub, catalog)
     assert [e.message for e in errors] == [
-        "the BOM has 2 adafruit-pca9685; set source_unit (1-2) on each of its power "
-        "connections so every unit's load can be checked. One load unit can't draw from two "
-        "separate supplies."
+        "the BOM has 2 adafruit-pca9685; set source_unit (1-2), the unit each comes from, on "
+        "these power_connections out of it: #7 adafruit-pca9685 'Servo headers (V+ rail)' -> "
+        "12x towerpro-mg90s 'V+'. One load unit can't draw from two separate supplies."
     ]
+
+
+def test_missing_unit_error_names_each_connection(catalog: Catalog) -> None:
+    # Live eval 6eca37, second submission: the feeds into the boards had units, the two
+    # servo rows out of them didn't. The error names just those two rows.
+    sub = rail_quad(2)
+    for c in sub["power_connections"]:
+        if c["source"] == "adafruit-pca9685":
+            del c["source_unit"]
+    rows = [
+        i for i, c in enumerate(sub["power_connections"], 1) if c["source"] == "adafruit-pca9685"
+    ]
+    errors, _ = check(sub, catalog)
+    (err,) = errors
+    for row in rows:
+        assert f"#{row} adafruit-pca9685 'Servo headers (V+ rail)' -> 6x towerpro-mg90s 'V+'" in (
+            err.message
+        )
+    assert "pololu-d36v50f5" not in err.message
 
 
 def test_missing_unit_on_an_adjustable_supply_keeps_its_setting(catalog: Catalog) -> None:

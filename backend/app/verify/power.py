@@ -160,7 +160,6 @@ class PowerChecker:
         # (source id, output name, unit) -> volts that output runs at
         self.set_voltage: dict[tuple[str, str, int], float] = {}
         self._output_load: dict[tuple[str, str, int], Draw] = {}
-        self._unit_hint_sent: set[str] = set()
         # (source id, output name, unit) -> volts the design sets an adjustable output to
         self.settings: dict[tuple[str, str, int], float] = {}
 
@@ -168,7 +167,9 @@ class PowerChecker:
 
     def resolve_edges(self) -> None:
         ctx = self.ctx
-        for c in ctx.design.power_connections:
+        # source id -> (1-based row in power_connections, connection) missing source_unit
+        no_unit: dict[str, list[tuple[int, PowerConnection]]] = {}
+        for row, c in enumerate(ctx.design.power_connections, 1):
             source, load = ctx.parts.get(c.source), ctx.parts.get(c.load)
             if source is None or load is None:
                 missing = c.source if source is None else c.load
@@ -211,21 +212,27 @@ class PowerChecker:
                 self.edges.append(Edge(c, source, output, load, inp, unit))
             elif c.source_unit is None:
                 self.unassigned.append(Edge(c, source, output, load, inp, 0))
+                no_unit.setdefault(source.id, []).append((row, c))
+        for source_id, rows in no_unit.items():
+            count = ctx.qty[source_id]
+            listed = "; ".join(
+                f"#{row} {c.source} '{c.source_output}' -> "
+                + (f"{c.quantity}x " if c.quantity else "")
+                + f"{c.load} '{c.load_input}'"
+                for row, c in rows
+            )
+            ctx.error(
+                "power_wiring",
+                f"the BOM has {count} {source_id}; set source_unit (1-{count}), the unit each "
+                f"comes from, on these power_connections out of it: {listed}. One load unit "
+                "can't draw from two separate supplies.",
+            )
 
     def _source_unit(self, c: PowerConnection, source: Part) -> int | None:
         count = self.ctx.qty[source.id]
         if c.source_unit is None:
-            if count == 1:
-                return 1
-            if source.id not in self._unit_hint_sent:
-                self._unit_hint_sent.add(source.id)
-                self.ctx.error(
-                    "power_wiring",
-                    f"the BOM has {count} {source.id}; set source_unit (1-{count}) on each of "
-                    "its power connections so every unit's load can be checked. One load unit "
-                    "can't draw from two separate supplies.",
-                )
-            return None
+            # Several units and no unit given: resolve_edges reports these together.
+            return 1 if count == 1 else None
         if c.source_unit > count:
             self.ctx.error(
                 "power_wiring",
