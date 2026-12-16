@@ -346,6 +346,43 @@ def test_pooled_supplies_need_unit_assignment(catalog: Catalog) -> None:
     wiring = [e for e in errors if e.check == "power_wiring"]
     assert len(wiring) == 1  # one hint per source, not one per connection
     assert "set source_unit (1-2)" in wiring[0].message
+    # The connections still count as wiring: no "no power connection" follow-ons.
+    assert checks(errors) == {"power_wiring"}
+
+
+def test_missing_rail_unit_is_one_error(catalog: Catalog) -> None:
+    # Live eval c1ac5c: two boards, servo rail connection with no source_unit, and a note
+    # about the V+ terminals. Only the missing unit is wrong.
+    sub = rail_quad(2)
+    sub["power_connections"] = [
+        c for c in sub["power_connections"] if c["load"] != "towerpro-mg90s"
+    ] + [power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 12)]
+    sub["notes"] = [
+        "Each regulator feeds one PCA9685 V+ terminal block: regulator 1 feeds driver 1 and "
+        "the Pico VSYS, regulator 2 feeds driver 2."
+    ]
+    errors, _ = check(sub, catalog)
+    assert [e.message for e in errors] == [
+        "the BOM has 2 adafruit-pca9685; set source_unit (1-2) on each of its power "
+        "connections so every unit's load can be checked. One load unit can't draw from two "
+        "separate supplies."
+    ]
+
+
+def test_missing_unit_on_an_adjustable_supply_keeps_its_setting(catalog: Catalog) -> None:
+    sub = submission(
+        [line("lipo-2s-2200-25c"), line("lm2596-buck-module", 2), line("raspberry-pi-pico")],
+        [
+            power("lipo-2s-2200-25c", "Pack", "lm2596-buck-module", "IN+"),
+            power("lm2596-buck-module", "OUT+ (adjustable)", "raspberry-pi-pico", "VSYS pin"),
+        ],
+        [],
+    )
+    sub["output_settings"] = [
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 5}
+    ]
+    errors, _ = check(sub, catalog)
+    assert [e.check for e in errors] == ["power_wiring"]
 
 
 def test_indivisible_load_cant_use_two_supplies_capacity(catalog: Catalog) -> None:

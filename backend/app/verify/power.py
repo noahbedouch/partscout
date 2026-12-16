@@ -149,6 +149,11 @@ class PowerChecker:
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
         self.edges: list[Edge] = []
+        # Connections from a multi-unit source with no source_unit. They get one error
+        # asking for the unit and stay out of voltage and current checks, but still count
+        # as wiring, so the same mistake isn't reported again as unpowered parts or an
+        # unused rail.
+        self.unassigned: list[Edge] = []
         # (source id, output name, unit) -> volts that output runs at
         self.set_voltage: dict[tuple[str, str, int], float] = {}
         self._output_load: dict[tuple[str, str, int], Draw] = {}
@@ -201,6 +206,8 @@ class PowerChecker:
             unit = self._source_unit(c, source)
             if unit is not None:
                 self.edges.append(Edge(c, source, output, load, inp, unit))
+            elif c.source_unit is None:
+                self.unassigned.append(Edge(c, source, output, load, inp, 0))
 
     def _source_unit(self, c: PowerConnection, source: Part) -> int | None:
         count = self.ctx.qty[source.id]
@@ -223,6 +230,11 @@ class PowerChecker:
             )
             return None
         return c.source_unit
+
+    @property
+    def wiring(self) -> list[Edge]:
+        """Every connection that names real parts, including ones still missing a unit."""
+        return self.edges + self.unassigned
 
     def name(self, source: Part, unit: int) -> str:
         return f"{source.id} #{unit}" if self.ctx.qty[source.id] > 1 else source.id
@@ -302,7 +314,7 @@ class PowerChecker:
         for pid, part in self.ctx.parts.items():
             if not any(o.fed_by is not None for o in part.specs.power_outputs):
                 continue
-            used = any(e.source.id == pid and e.output.fed_by is not None for e in self.edges)
+            used = any(e.source.id == pid and e.output.fed_by is not None for e in self.wiring)
             names = {part.id, part.mpn.split()[0].lower()}
             names |= {
                 w.strip("()").lower() for w in part.name.split() if any(c.isdigit() for c in w)
@@ -420,8 +432,11 @@ class PowerChecker:
         groups: dict[tuple[str, str, int], list[Edge]] = {}
         for e in self.edges:
             groups.setdefault(e.key, []).append(e)
+        pending = {(e.source.id, e.output.name) for e in self.unassigned}
         for key in self.settings.keys() - groups.keys():
             pid, out_name, unit = key
+            if (pid, out_name) in pending:
+                continue  # its loads are there, waiting on a source_unit
             self.ctx.error(
                 "output_setting",
                 f"{self.name(self.ctx.parts[pid], unit)} '{out_name}' has an output setting but "
@@ -504,7 +519,7 @@ class PowerChecker:
     def check_coverage(self) -> None:
         ctx = self.ctx
         fed: dict[tuple[str, str], int] = {}
-        for e in self.edges:
+        for e in self.wiring:
             k = (e.load.id, e.input.name)
             fed[k] = fed.get(k, 0) + self.units(e)
         for pid, part in ctx.parts.items():
@@ -532,7 +547,7 @@ class PowerChecker:
                     got = fed.get((pid, i.name), 0)
                     rail_units = {
                         e.source_unit
-                        for e in self.edges
+                        for e in self.wiring
                         if e.source.id == pid and e.output.fed_by == i.name
                     }
                     if i.optional and rail_units and need > 1 and 0 < got < need:
@@ -549,7 +564,7 @@ class PowerChecker:
                         # Fine unless something draws from an output it feeds.
                         used = [
                             e.output.name
-                            for e in self.edges
+                            for e in self.wiring
                             if e.source.id == pid and e.output.fed_by == i.name
                         ]
                         if used:
