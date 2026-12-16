@@ -173,3 +173,60 @@ def test_accepted_design_gets_generated_power_steps(catalog: Catalog) -> None:
     (cell,) = out.design.power_steps
     assert cell.source == "samsung-18650-25r" and cell.voltage == "2.5-4.2V"
     assert {ld.part_id for ld in cell.loads} == {"raspberry-pi-pico", "adafruit-drv8833"}
+
+
+def test_submit_accepts_lists_sent_as_json_strings(catalog: Catalog) -> None:
+    # Live eval c1ac5c: Haiku sent power_connections as a JSON-encoded string.
+    sub = valid_submission()
+    expected = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    sub["power_connections"] = json.dumps(sub["power_connections"])
+    sub["notes"] = json.dumps(["Charge the cell before first use."])
+    out = run(SUBMIT_DESIGN, sub, catalog)
+    assert not out.is_error
+    assert out.design is not None and expected.design is not None
+    assert out.design.power_connections == expected.design.power_connections
+    assert out.design.notes == ["Charge the cell before first use."]
+
+
+def test_submit_recovers_fields_spilled_into_a_list_string(catalog: Catalog) -> None:
+    # Live eval c1ac5c, verbatim shape: power_connections held its list followed by
+    # the signal_connections and notes, and those keys were missing from the input.
+    sub = valid_submission()
+    expected = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    pc, sc = sub.pop("power_connections"), sub.pop("signal_connections")
+    sub.pop("notes", None)
+    notes = ["Charge the cell before first use."]
+    sub["power_connections"] = (
+        f'{json.dumps(pc)}, "signal_connections": {json.dumps(sc)}, "notes": {json.dumps(notes)}'
+    )
+    out = run(SUBMIT_DESIGN, sub, catalog)
+    assert not out.is_error
+    assert out.design is not None and expected.design is not None
+    assert out.design.power_connections == expected.design.power_connections
+    assert out.design.signal_connections == expected.design.signal_connections
+    assert out.design.notes == notes
+
+
+def test_spill_that_would_overwrite_a_field_is_rejected(catalog: Catalog) -> None:
+    sub = valid_submission()
+    sub["power_connections"] = f'{json.dumps(sub["power_connections"])}, "bom_lines": []'
+    out = run(SUBMIT_DESIGN, sub, catalog)
+    assert out.is_error
+    assert "power_connections" in out.content
+
+
+def test_submit_still_rejects_strings_that_arent_json_lists(catalog: Catalog) -> None:
+    for bad in ("connect the battery to everything", '{"source": "x"}'):
+        sub = valid_submission()
+        sub["power_connections"] = bad
+        out = run(SUBMIT_DESIGN, sub, catalog)
+        assert out.is_error
+        assert "power_connections" in out.content
+
+
+def test_infeasible_report_accepts_lists_sent_as_json_strings(catalog: Catalog) -> None:
+    report = over_budget(("towerpro-mg996r", 12))
+    report["minimum_parts"] = json.dumps(report["minimum_parts"])
+    out = infeasible(report, catalog)
+    assert not out.is_error
+    assert out.infeasible.minimum_cost_usd == 120.0

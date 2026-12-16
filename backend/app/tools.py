@@ -14,9 +14,9 @@ tools, which is how "no parts from memory" is enforced.
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, get_origin
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.catalog import Catalog
 from app.models import (
@@ -335,7 +335,45 @@ class _GetPartInput(BaseModel):
     part_id: str
 
 
-class _SubmitInput(BaseModel):
+class _FinalInput(BaseModel):
+    """Final-answer tool input. Models sometimes send a list field as a JSON-encoded
+    string instead of a list, either just that list ('[{...}]') or that list with the
+    rest of the input spilled in after it ('[{...}], "notes": [...]'). Both are decoded
+    rather than bouncing the whole submission. A spill is only taken when every key in
+    it is a field of this tool that the input doesn't already have. Anything else is
+    left for validation to reject."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _decode_list_strings(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        fixed = dict(data)
+        for name, field in cls.model_fields.items():
+            value = fixed.get(name)
+            if get_origin(field.annotation) is not list or not isinstance(value, str):
+                continue
+            decoded = _json_or_none(value)
+            if isinstance(decoded, list):
+                fixed[name] = decoded
+                continue
+            spilled = _json_or_none(f"{{{json.dumps(name)}: {value}}}")
+            if not isinstance(spilled, dict) or not isinstance(spilled.get(name), list):
+                continue
+            extra = spilled.keys() - {name}
+            if extra <= cls.model_fields.keys() and not extra & fixed.keys():
+                fixed.update(spilled)
+        return fixed
+
+
+def _json_or_none(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
+
+
+class _SubmitInput(_FinalInput):
     subsystems: list[Subsystem] = Field(min_length=1)
     bom_lines: list[BOMLine] = Field(min_length=1)
     power_connections: list[PowerConnection] = []
@@ -344,7 +382,7 @@ class _SubmitInput(BaseModel):
     notes: list[str] = []
 
 
-class _InfeasibleInput(BaseModel):
+class _InfeasibleInput(_FinalInput):
     reason: str
     explanation: str = Field(min_length=1)
     minimum_parts: list[PartQuantity] = []
