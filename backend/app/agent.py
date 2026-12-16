@@ -38,6 +38,9 @@ everything it feeds (servos and motors stall at several times their running curr
 Signals: every interface a part requires comes from a part that provides it, without \
 exceeding its count; 5V-only and 3.3V-only parts can't share signals without a level \
 shifter; servos and motors run through driver boards, not straight from logic pins. \
+A signal connection's quantity counts units of the consumer, never pins: each unit \
+automatically gets the pin count it requires (one A4988 needing 2 gpio is quantity 1, or \
+omit it; two HC-SR04s are quantity 2). \
 With more than one unit of a supply (e.g. 2 regulators), set source_unit on each of its \
 power connections; each unit has its own current limit and one load unit can't draw from two. \
 Servos plugged into a servo driver's headers draw from its shared V+ rail: connect them to \
