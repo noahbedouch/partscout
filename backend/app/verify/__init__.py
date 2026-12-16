@@ -20,4 +20,8 @@ def verify_design(design: Design, catalog: Catalog, budget_usd: float | None) ->
     check_power(ctx)
     check_signals(ctx)
     check_budget(ctx, budget_usd)
-    return ctx.issues
+    # One finding per distinct message: some checks run per connection and can repeat.
+    unique: dict[tuple[str, str, str], Issue] = {}
+    for issue in ctx.issues:
+        unique.setdefault((issue.check, issue.severity, issue.message), issue)
+    return list(unique.values())

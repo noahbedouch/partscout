@@ -37,6 +37,13 @@ def check_signals(ctx: Context) -> None:
         if provided(provider, c.interface) == 0:
             ctx.error("signal_wiring", f"{provider.id} doesn't provide {c.interface.value}")
             continue
+        if c.quantity is not None and c.quantity > ctx.qty[consumer.id]:
+            ctx.error(
+                "signal_wiring",
+                f"{c.provider} -> {c.consumer} {c.interface.value} serves {c.quantity} "
+                f"{consumer.id} but the BOM has only {ctx.qty[consumer.id]}",
+            )
+            continue
         if required(consumer, c.interface) == 0:
             ctx.warn(
                 "signal_wiring",

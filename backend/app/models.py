@@ -220,6 +220,36 @@ class Design(BaseModel):
     total_cost_usd: float  # catalog parts only; notes may list other things to buy
     budget_usd: float | None = None  # the budget it was checked against, if there was one
 
+    @model_validator(mode="after")
+    def _merge_signal_rows(self) -> "Design":
+        """Rows naming the same provider, consumer, and interface become one row whose
+        quantity is their total ("Pico pwm -> 1 DRV8833" twice is "-> 2 DRV8833"), so
+        the verifier, the UI, and the evals all see one row per link. Rows that all
+        mean every unit (quantity None) are the same row repeated."""
+        counts: dict[str, int] = {}
+        for b in self.bom_lines:
+            counts[b.part_id] = counts.get(b.part_id, 0) + b.quantity
+        groups: dict[tuple[str, str, InterfaceType], list[SignalConnection]] = {}
+        for c in self.signal_connections:
+            groups.setdefault((c.provider, c.consumer, c.interface), []).append(c)
+        if all(len(rows) == 1 for rows in groups.values()):
+            return self
+        merged: list[SignalConnection] = []
+        for (provider, consumer, interface), rows in groups.items():
+            quantity: int | None = None
+            if any(r.quantity is not None for r in rows):
+                units = counts.get(consumer, 0)
+                total = sum(r.quantity or units for r in rows)
+                # Left as a total above the BOM count so the verifier can flag it.
+                quantity = None if total == units else total
+            merged.append(
+                SignalConnection(
+                    provider=provider, consumer=consumer, interface=interface, quantity=quantity
+                )
+            )
+        self.signal_connections = merged
+        return self
+
 
 class RunStats(BaseModel):
     """How the agent got there: useful for cost tracking now and evals later."""

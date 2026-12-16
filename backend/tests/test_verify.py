@@ -942,3 +942,78 @@ def test_i2c_shifting_needs_two_channels_per_bus(catalog: Catalog) -> None:
     ]
     errors, _ = check(sub, Catalog(parts))
     assert any("2 signal lines need level shifting" in e.message for e in errors)
+
+
+# ---- duplicate signal rows ---------------------------------------------------------
+
+
+def four_wd(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The 4WD car from live eval 0f5edd: a Pico, two DRV8833s, four TT motors, one cell."""
+    return submission(
+        [
+            line("raspberry-pi-pico"),
+            line("adafruit-drv8833", 2),
+            line("adafruit-tt-motor-200rpm", 4),
+            line("samsung-18650-25r"),
+        ],
+        [
+            power("samsung-18650-25r", "Cell", "raspberry-pi-pico", "VSYS pin"),
+            power("samsung-18650-25r", "Cell", "adafruit-drv8833", "VM (motor supply)"),
+        ],
+        rows,
+    )
+
+
+def test_duplicate_signal_rows_merge_into_one(catalog: Catalog) -> None:
+    # Verbatim rows from the live eval: each link listed twice, once per unit.
+    sub = four_wd(
+        [
+            signal("raspberry-pi-pico", "adafruit-drv8833", "pwm", 1),
+            signal("raspberry-pi-pico", "adafruit-drv8833", "pwm", 1),
+            signal("adafruit-drv8833", "adafruit-tt-motor-200rpm", "dc_motor", 2),
+            signal("adafruit-drv8833", "adafruit-tt-motor-200rpm", "dc_motor", 2),
+        ]
+    )
+    design = build(sub, catalog)
+    # The totals cover every unit, so the merged rows mean "all of them".
+    assert [(c.provider, c.consumer, c.quantity) for c in design.signal_connections] == [
+        ("raspberry-pi-pico", "adafruit-drv8833", None),
+        ("adafruit-drv8833", "adafruit-tt-motor-200rpm", None),
+    ]
+    errors, warnings = check(sub, catalog)
+    assert errors == []
+    messages = [w.message for w in warnings]
+    assert len(messages) == len(set(messages))
+
+
+def test_partial_duplicate_rows_sum(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["signal_connections"] = [
+        c for c in sub["signal_connections"] if c["consumer"] != "towerpro-mg90s"
+    ] + [signal("adafruit-pca9685", "towerpro-mg90s", "pwm", 5)] * 2
+    design = build(sub, catalog)
+    (servo_row,) = [c for c in design.signal_connections if c.consumer == "towerpro-mg90s"]
+    assert servo_row.quantity == 10
+    errors, _ = check(sub, catalog)
+    assert any("2 of 12 towerpro-mg90s have no pwm" in e.message for e in errors)
+
+
+def test_repeated_all_units_row_counts_once(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["signal_connections"].append(dict(sub["signal_connections"][-1]))
+    before = len(quadruped(2)["signal_connections"])
+    assert len(build(sub, catalog).signal_connections) == before
+    errors, _ = check(sub, catalog)
+    assert errors == []
+
+
+def test_merged_rows_serving_more_units_than_the_bom_is_an_error(catalog: Catalog) -> None:
+    sub = four_wd(
+        [
+            signal("raspberry-pi-pico", "adafruit-drv8833", "pwm"),
+            signal("raspberry-pi-pico", "adafruit-drv8833", "pwm", 1),
+            signal("adafruit-drv8833", "adafruit-tt-motor-200rpm", "dc_motor"),
+        ]
+    )
+    errors, _ = check(sub, catalog)
+    assert any("serves 3 adafruit-drv8833 but the BOM has only 2" in e.message for e in errors)
