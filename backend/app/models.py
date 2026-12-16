@@ -153,6 +153,28 @@ class OutputSetting(BaseModel):
     unit: int | None = Field(default=None, ge=1)  # which unit; None = every unit
 
 
+class PowerLoad(BaseModel):
+    part_id: str
+    input: str  # name of the load's power input
+    quantity: int  # units of the load this source unit feeds
+
+
+class PowerStep(BaseModel):
+    """One supply (one unit of it) and everything it feeds, as the verifier checked it.
+
+    Generated from the verified power_connections, never from model text, so these are
+    the power wiring instructions the builder can rely on.
+    """
+
+    source: str  # part id
+    source_output: str
+    source_unit: int | None  # set when the BOM has several units of the source
+    voltage: str  # what the loads see, e.g. "5V", "6.4-8.4V", or "5V (set)"
+    loads: list[PowerLoad]
+    peak_ma: float  # worst-case draw of everything downstream
+    max_ma: float  # what the output can supply
+
+
 class Issue(BaseModel):
     """A verifier finding. Errors send the design back; warnings ship with it."""
 
@@ -170,6 +192,7 @@ class Design(BaseModel):
     output_settings: list[OutputSetting] = []  # one per adjustable output in use
     notes: list[str] = []  # wiring notes from the agent
     warnings: list[Issue] = []  # verifier warnings (non-blocking)
+    power_steps: list[PowerStep] = []  # generated from verified connections on acceptance
     total_cost_usd: float  # catalog parts only; notes may list other things to buy
     budget_usd: float | None = None  # the budget it was checked against, if there was one
 

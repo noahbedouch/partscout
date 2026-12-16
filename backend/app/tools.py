@@ -33,7 +33,7 @@ from app.models import (
     SignalConnection,
     Subsystem,
 )
-from app.verify import verify_design
+from app.verify import power_steps, verify_design
 
 SEARCH_PARTS = "search_parts"
 GET_PART = "get_part"
@@ -245,8 +245,9 @@ TOOLS: list[dict[str, Any]] = [
                 "notes": {
                     "type": "array",
                     "description": (
-                        "Wiring notes and warnings the builder needs: power routing, level "
-                        "shifting, things to buy elsewhere (wire, fasteners, chassis)."
+                        "Notes the builder needs: level shifting, things to buy elsewhere "
+                        "(wire, fasteners, chassis), assembly tips. Power wiring instructions "
+                        "are generated from power_connections; don't describe power routing here."
                     ),
                     "items": {"type": "string"},
                 },
@@ -464,6 +465,7 @@ def _submit(
             verified=True,
         )
     design.warnings = warnings
+    design.power_steps = power_steps(design, catalog)
     return ToolOutcome(
         f"Design accepted and verified. Catalog parts total ${design.total_cost_usd:.2f}.",
         design=design,

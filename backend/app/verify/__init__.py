@@ -9,10 +9,10 @@ from app.catalog import Catalog
 from app.models import Design, Issue
 from app.verify.budget import check_budget, infer_budget
 from app.verify.context import Context
-from app.verify.power import check_power
+from app.verify.power import check_power, power_steps
 from app.verify.signals import check_signals
 
-__all__ = ["infer_budget", "verify_design"]
+__all__ = ["infer_budget", "power_steps", "verify_design"]
 
 
 def verify_design(design: Design, catalog: Catalog, budget_usd: float | None) -> list[Issue]:

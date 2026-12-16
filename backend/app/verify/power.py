@@ -16,7 +16,17 @@ to dial in, so the verifier, the notes, and the UI can't disagree about it.
 import re
 from dataclasses import dataclass
 
-from app.models import Category, Part, PowerConnection, PowerInput, PowerOutput
+from app.catalog import Catalog
+from app.models import (
+    Category,
+    Design,
+    Part,
+    PowerConnection,
+    PowerInput,
+    PowerLoad,
+    PowerOutput,
+    PowerStep,
+)
 from app.verify.context import (
     DRIVEN_INTERFACES,
     Context,
@@ -30,6 +40,48 @@ from app.verify.context import (
 SWITCHING = {"buck", "boost", "buck-boost"}
 DEFAULT_EFFICIENCY = 0.85
 MIN_RUNTIME_MINUTES = 15
+# Notes that tell the builder to join supply outputs: "wire both regulators in
+# parallel", "tie the 5V outputs together", "join both regulator outputs". A text
+# heuristic, checked per clause; the dependable wiring is the generated power_steps.
+CLAUSE_BREAK = re.compile(r"(?<!\d)\.|\.(?!\d)|[;()\n]")  # keeps "3.3V" whole
+PARALLEL = re.compile(r"\bparallel\b", re.IGNORECASE)
+TOGETHER = re.compile(
+    r"\b(?:tie|tied|ties|tying|connect\w*|wire[ds]?|join\w*|combin\w*|bridg\w*|merg\w*|"
+    r"short\w*)\b.*\b(?:together\b|same\s+(?:rail|terminal|header|bus|node|v\+))",
+    re.IGNORECASE,
+)
+JOIN_OUTPUTS = re.compile(
+    r"\b(?:join\w*|combin\w*|bridg\w*|merg\w*|short\w*)\b.*\boutputs\b", re.IGNORECASE
+)
+SUPPLY_WORDS = re.compile(
+    r"\b(?:regulators?|supply|supplies|outputs?|rails?|vout|batter(?:y|ies)|packs?|ubecs?|bucks?)\b",
+    re.IGNORECASE,
+)
+# What makes a tie about power rather than ground: it names outputs or a rail.
+OUTPUT_WORDS = re.compile(r"\b(?:outputs?|rails?|vout)\b|\bv\+", re.IGNORECASE)
+GROUND_WORDS = re.compile(r"\b(?:grounds?|gnd)\b", re.IGNORECASE)
+# A prohibition right before the joining verb ("do not wire them in parallel"), not a
+# reason elsewhere in the sentence ("to avoid brownouts, wire them in parallel").
+NEGATION = re.compile(
+    r"\b(?:do not|don't|never|avoid|must not|should not|shouldn't|no need to)\s+"
+    r"(?:\w+\s+){0,2}?(?:wir|ti|ty|connect|join|combin|bridg|merg|short|parallel|put|run)\w*",
+    re.IGNORECASE,
+)
+
+
+def joins_supplies(clause: str) -> bool:
+    """Does this clause tell the builder to join power outputs together?"""
+    if not SUPPLY_WORDS.search(clause) or NEGATION.search(clause):
+        return False
+    if PARALLEL.search(clause) or JOIN_OUTPUTS.search(clause):
+        return True
+    if TOGETHER.search(clause):
+        # "Tie all the grounds together" is good practice; it's only pooling when the
+        # clause is about outputs, rails, or voltages too.
+        return not GROUND_WORDS.search(clause) or bool(OUTPUT_WORDS.search(clause))
+    return False
+
+
 # "set the LM2596 to 5.5V", "adjust it to 12 V": a voltage someone is told to dial in.
 SET_TO_VOLTS = re.compile(
     r"\b(?:set|adjust|trim|dial|tune)\w*\b[^.;]*?\bto\s+\d+(?:\.\d+)?\s*v\b", re.IGNORECASE
@@ -191,6 +243,23 @@ class PowerChecker:
                         f"{self.name(part, unit)} '{out.name}' has more than one output setting",
                     )
                 self.settings[key] = st.voltage
+
+    def check_note_pooling(self) -> None:
+        """The verifier checks every supply unit on its own, with the loads its
+        connections give it. A note telling the builder to join supply outputs would
+        wire something nobody checked (two regulators fighting, a load drawing from
+        both), so it's rejected. This is a text heuristic; the dependable wiring is the
+        generated power_steps."""
+        for note in self.ctx.design.notes:
+            for clause in CLAUSE_BREAK.split(note):
+                if joins_supplies(clause):
+                    self.ctx.error(
+                        "power_wiring",
+                        f"a note tells the builder to join power outputs ({clause.strip()!r}); "
+                        "each supply only feeds what its power_connections say, so drop "
+                        "power routing from the notes",
+                    )
+                    break
 
     def check_note_settings(self) -> None:
         """Notes are free text from the model. Once a design has output settings, those
@@ -578,8 +647,46 @@ def check_power(ctx: Context) -> None:
     checker.resolve_edges()
     checker.resolve_settings()
     checker.check_note_settings()
+    checker.check_note_pooling()
     checker.check_voltages()
     checker.check_coverage()
     checker.check_current()
     checker.check_battery_runtime()
     checker.check_drivers()
+
+
+def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
+    """Power wiring instructions for an accepted design, one step per supply unit,
+    built from its verified connections and the same voltage and current numbers the
+    checks used."""
+    ctx = Context.build(design, catalog)
+    checker = PowerChecker(ctx)
+    checker.resolve_edges()
+    checker.resolve_settings()
+    checker.check_voltages()
+    groups: dict[tuple[str, str, int], list[Edge]] = {}
+    for e in checker.edges:
+        groups.setdefault(e.key, []).append(e)
+    steps = []
+    for key, edges in groups.items():
+        source, out, unit = edges[0].source, edges[0].output, key[2]
+        if checker.adjustable(source, out):
+            voltage = f"{checker.set_voltage[key]:g}V (set)"
+        else:
+            voltage = fmt_v(out.min_v, out.max_v)
+        load = checker.output_load(source, out, unit, frozenset())
+        steps.append(
+            PowerStep(
+                source=source.id,
+                source_output=out.name,
+                source_unit=unit if ctx.qty[source.id] > 1 else None,
+                voltage=voltage,
+                loads=[
+                    PowerLoad(part_id=e.load.id, input=e.input.name, quantity=checker.units(e))
+                    for e in edges
+                ],
+                peak_ma=round(load.peak),
+                max_ma=out.max_current_ma,
+            )
+        )
+    return steps

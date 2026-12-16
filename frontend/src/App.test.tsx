@@ -74,6 +74,39 @@ describe('App', () => {
         ],
         notes: ['Power servos from a separate 5V supply.'],
         warnings: [{ check: 'i2c_address', severity: 'warning', message: 'Two sensors share 0x29' }],
+        power_steps: [
+          {
+            source: 'some-regulator',
+            source_output: 'VOUT',
+            source_unit: 2,
+            voltage: '5V',
+            loads: [{ part_id: 'towerpro-sg90', input: 'V+', quantity: 4 }],
+            peak_ma: 2600,
+            max_ma: 5500,
+          },
+          {
+            source: 'some-regulator',
+            source_output: 'VOUT',
+            source_unit: 1,
+            voltage: '5V',
+            loads: [
+              { part_id: 'towerpro-sg90', input: 'V+', quantity: 2 },
+              // One driver, two different inputs on two supplies: not a split.
+              { part_id: 'pololu-a4988', input: 'VMOT', quantity: 1 },
+            ],
+            peak_ma: 1300,
+            max_ma: 5500,
+          },
+          {
+            source: 'some-board',
+            source_output: '3V3',
+            source_unit: null,
+            voltage: '3.3V',
+            loads: [{ part_id: 'pololu-a4988', input: 'VDD', quantity: 1 }],
+            peak_ma: 8,
+            max_ma: 300,
+          },
+        ],
         total_cost_usd: 12,
         budget_usd: 50,
       },
@@ -108,10 +141,15 @@ describe('App', () => {
       'catalog parts within your $50.00 budget',
     )
     expect(screen.getByText('Two sensors share 0x29')).toBeInTheDocument()
-    // Wiring uses catalog names where known, ids otherwise.
-    expect(screen.getByText(/some-regulator #2 \(VOUT\)/)).toHaveTextContent(
-      'TowerPro SG90 Micro Servo (V+)',
+    // Power wiring comes from the generated steps, with catalog names where known.
+    const step = screen.getByText(/feeds 4×/)
+    expect(step).toHaveTextContent('some-regulator #2 (VOUT, 5V) feeds 4× TowerPro SG90 Micro Servo (V+)')
+    expect(step).toHaveTextContent('Peak 2.60A of 5.50A')
+    expect(screen.getByText(/never connect their outputs together/)).toBeInTheDocument()
+    expect(screen.getByText(/split across supplies/)).toHaveTextContent(
+      /^TowerPro SG90 Micro Servo is split across supplies/,
     )
+    expect(screen.getByText(/not checked/)).toHaveTextContent('follow the power wiring')
     expect(screen.getByText(/Set lm2596-buck-module/)).toHaveTextContent('to 5V')
   })
 

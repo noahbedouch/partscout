@@ -7,6 +7,10 @@ function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`
 }
 
+function formatAmps(ma: number): string {
+  return ma >= 1000 ? `${(ma / 1000).toFixed(2)}A` : `${Math.round(ma)}mA`
+}
+
 function powerSummary(part: Part): string {
   const input = part.specs.power_inputs[0]
   if (!input) return '—'
@@ -92,6 +96,16 @@ export default function App() {
   const design = result?.design ?? null
   const infeasible = result?.infeasible ?? null
   const name = (id: string) => partsById.get(id)?.name ?? id
+  // Loads whose units are split across several supplies on the same input (e.g. 6 + 6
+  // servos on V+). A part with two separate inputs (logic and motor) isn't split.
+  const splitLoads = [
+    ...new Set(
+      (design?.power_steps ?? [])
+        .flatMap((s) => s.loads.map((l) => `${l.part_id}\u0000${l.input}`))
+        .filter((key, i, all) => all.indexOf(key) !== i)
+        .map((key) => key.split('\u0000')[0]),
+    ),
+  ]
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -224,20 +238,50 @@ export default function App() {
                 </ul>
               </>
             )}
-            {(design.power_connections.length > 0 || design.signal_connections.length > 0) && (
+            {design.power_steps.length > 0 && (
               <>
-                <h3>Wiring</h3>
+                <h3>Power wiring</h3>
+                <p className="stats">
+                  Generated from the checked design: each supply feeds only the parts listed
+                  under it.
+                  {design.power_steps.some((s) => s.source_unit !== null) &&
+                    ' Numbered supplies are separate: never connect their outputs together.'}
+                </p>
+                {splitLoads.length > 0 && (
+                  <p className="notice">
+                    {splitLoads.map(name).join(', ')}{' '}
+                    {splitLoads.length === 1 ? 'is' : 'are'} split across supplies. Run each
+                    one's power wire straight to the supply listed for it, not through a board's
+                    shared power rail (like a servo driver's V+ terminal): the checks don't model
+                    those rails, so that routing isn't verified.
+                  </p>
+                )}
                 <ul className="wiring">
-                  {design.power_connections.map((c) => (
-                    <li
-                      key={`p-${c.source}-${c.source_unit ?? 1}-${c.source_output}-${c.load}-${c.load_input}`}
-                    >
-                      <span className="tag">power</span> {name(c.source)}
-                      {c.source_unit ? ` #${c.source_unit}` : ''} ({c.source_output}) →{' '}
-                      {c.quantity ? `${c.quantity}× ` : ''}
-                      {name(c.load)} ({c.load_input})
+                  {design.power_steps.map((s) => (
+                    <li key={`${s.source}-${s.source_output}-${s.source_unit ?? 1}`}>
+                      <span className="tag">power</span>{' '}
+                      <strong>
+                        {name(s.source)}
+                        {s.source_unit !== null ? ` #${s.source_unit}` : ''}
+                      </strong>{' '}
+                      ({s.source_output}, {s.voltage}) feeds{' '}
+                      {s.loads
+                        .map((l) => `${l.quantity > 1 ? `${l.quantity}× ` : ''}${name(l.part_id)} (${l.input})`)
+                        .join(', ')}
+                      . Peak {formatAmps(s.peak_ma)} of {formatAmps(s.max_ma)}.
                     </li>
                   ))}
+                </ul>
+              </>
+            )}
+            {design.signal_connections.length > 0 && (
+              <>
+                <h3>Signal wiring</h3>
+                <p className="stats">
+                  As the agent declared it. Interfaces and pin counts are checked, but signals
+                  routed through a level shifter aren't; see the warnings.
+                </p>
+                <ul className="wiring">
                   {design.signal_connections.map((c) => (
                     <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
                       <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
@@ -250,7 +294,11 @@ export default function App() {
             )}
             {design.notes.length > 0 && (
               <>
-                <h3>Notes</h3>
+                <h3>Agent notes</h3>
+                <p className="stats">
+                  Written by the model and not checked. Where they disagree with the power
+                  wiring above, follow the power wiring.
+                </p>
                 <ul className="notes">
                   {design.notes.map((n) => (
                     <li key={n}>{n}</li>

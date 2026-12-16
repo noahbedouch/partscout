@@ -4,7 +4,7 @@ import pytest
 
 from app.catalog import Catalog
 from app.models import Design, Issue
-from app.verify import infer_budget, verify_design
+from app.verify import infer_budget, power_steps, verify_design
 from app.verify.context import Context
 from app.verify.power import PowerChecker
 from tests.designs import line, power, quadruped, robot_car, signal, submission
@@ -571,3 +571,74 @@ def test_over_budget(catalog: Catalog) -> None:
 )
 def test_infer_budget(prompt: str, expected: float | None) -> None:
     assert infer_budget(prompt) == expected
+
+
+# ---- generated power wiring -------------------------------------------------------
+
+
+def test_power_steps_follow_the_verified_split(catalog: Catalog) -> None:
+    steps = power_steps(build(quadruped(2), catalog), catalog)
+    by_source = {(s.source, s.source_unit): s for s in steps}
+    battery = by_source[("lipo-2s-2200-25c", None)]
+    assert battery.voltage == "6.4-8.4V"
+    assert [(ld.part_id, ld.quantity) for ld in battery.loads] == [("pololu-d36v50f5", 2)]
+    reg1 = by_source[("pololu-d36v50f5", 1)]
+    assert [(ld.part_id, ld.quantity) for ld in reg1.loads] == [("towerpro-mg90s", 6)]
+    assert (reg1.voltage, reg1.peak_ma, reg1.max_ma) == ("5V", 4200, 5500)
+    reg2 = by_source[("pololu-d36v50f5", 2)]
+    assert [(ld.part_id, ld.quantity) for ld in reg2.loads] == [
+        ("towerpro-mg90s", 6),
+        ("raspberry-pi-pico", 1),
+    ]
+    # 6 stalled servos, the Pico, and what the Pico's 3V3 pin feeds (PCA9685, VL53L0X).
+    assert reg2.peak_ma == 6 * 700 + 100 + 10 + 40
+
+
+def test_power_steps_show_the_output_setting(catalog: Catalog) -> None:
+    steps = power_steps(build(buck_car(5.0), catalog), catalog)
+    (buck,) = [s for s in steps if s.source == "lm2596-buck-module"]
+    assert buck.voltage == "5V (set)"
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        # Both from the live eval, contradicting a verified 6/6 and 2/2 split.
+        "Servo power: wire both 5V regulators in parallel into the PCA9685 terminal block V+ "
+        "and GND (regulator 1 feeds servos 1-6 side; tie their grounds together).",
+        "Run the PCA9685 V+ terminal block from the same 5V rails (both regulators tied "
+        "together on the servo rail is acceptable only if their grounds and outputs are "
+        "common).",
+        "Combine the two UBEC outputs together for more current.",
+        "Tie both 5V outputs together and share ground.",
+        "Connect the regulator outputs together.",
+        "Join both regulator outputs.",
+        "Tie the 3.3V outputs together.",
+        "Connect both regulator outputs to the same V+ terminal.",
+        "To avoid brownouts, wire both regulators in parallel.",
+    ],
+)
+def test_notes_cant_join_supply_outputs(catalog: Catalog, note: str) -> None:
+    sub = quadruped(2)
+    sub["notes"] = [note]
+    errors, _ = check(sub, catalog)
+    assert any(e.check == "power_wiring" and "join power outputs" in e.message for e in errors)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Tie all the grounds together: battery, both regulators, Pico and PCA9685.",
+        "Share a common ground across battery, both regulators, Pico and sensors.",
+        "Mount the two regulators side by side with airflow.",
+        "Do not wire the regulators in parallel; each feeds its own servos.",
+        "Connect the battery to both regulators' inputs.",
+        "Tie the grounds of both 5V regulators together.",
+        "Never connect their outputs together.",
+    ],
+)
+def test_notes_may_tie_grounds(catalog: Catalog, note: str) -> None:
+    sub = quadruped(2)
+    sub["notes"] = [note]
+    errors, _ = check(sub, catalog)
+    assert errors == []

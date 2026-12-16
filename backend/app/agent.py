@@ -47,7 +47,9 @@ items bought elsewhere aren't priced.
 output_settings, and notes. Use the exact power input/output names from the catalog. Every \
 adjustable regulator output that feeds something needs an entry in output_settings; that \
 voltage is what gets checked and shown to the builder, so don't put voltage-setting \
-instructions in the notes. Notes cover \
+instructions in the notes. Power wiring instructions are generated from your \
+power_connections, so the notes shouldn't describe power routing either (and must never \
+tell the builder to join supply outputs together). Notes cover \
 anything the builder must source outside the catalog (wire, fasteners, chassis, charger) \
 and assembly tips.
 

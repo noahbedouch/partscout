@@ -165,3 +165,11 @@ def test_not_in_catalog_report_is_rejected_when_search_finds_it(catalog: Catalog
         report = {"reason": "not_in_catalog", "explanation": "x", "missing": [missing]}
         out = infeasible(report, catalog)
         assert out.is_error and "the catalog has parts matching" in out.content
+
+
+def test_accepted_design_gets_generated_power_steps(catalog: Catalog) -> None:
+    out = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    assert out.design is not None
+    (cell,) = out.design.power_steps
+    assert cell.source == "samsung-18650-25r" and cell.voltage == "2.5-4.2V"
+    assert {ld.part_id for ld in cell.loads} == {"raspberry-pi-pico", "adafruit-drv8833"}
