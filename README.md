@@ -13,8 +13,8 @@ part gets power and signals, and step-by-step power wiring.
 picks parts from a structured catalog. Plain Python then checks the design the way an
 engineer would: does every input get a voltage it can take, can each supply carry the
 peak current of everything on it, does every part get the signals it needs from a
-part that has them to give, do 3.3V and 5V logic meet only through a level shifter,
-and is it within budget. Any failure goes back to the agent as a specific error, and
+part that has them to give, are there enough level-shifter channels for the links
+between 3.3V and 5V logic, and is it within budget. Any failure goes back to the agent as a specific error, and
 it revises until the design passes or it reports that the catalog can't do it.
 
 ## How it works
@@ -43,7 +43,9 @@ flowchart LR
   and efficiency, and each unit of a multi-unit supply is checked on its own. It checks
   voltage ranges, current limits (warning near limits that are estimates rather than
   ratings), battery runtime, motor driver voltage and current, signal coverage and pin
-  capacity, logic levels, I2C address clashes, and budget.
+  capacity, logic levels (direct 3.3V/5V links are errors, and level-shifter channels are
+  counted; which signal goes through which channel isn't modeled, so it's a warning),
+  I2C address clashes, and budget.
 - **Generated wiring**: the power wiring the builder follows is produced from the
   verified connections, not written by the model, so it can't disagree with what was
   checked. Model-written notes are shown separately and labelled as unchecked.
@@ -63,8 +65,9 @@ Latest live run on Claude Haiku 5.5 (from [`evals/history.jsonl`](evals/history.
 
 | | |
 |---|---|
-| Passed | 23/23 after the grader fix it led to; 22/23 as recorded |
-| Passed on the first answer | 18/23; the 4 designs that needed a retry each fixed a real error the verifier caught |
+| Passed (as recorded) | 22/23: one correct refusal failed a grading rule that was too strict |
+| Passed after fixing that rule (re-graded offline) | 23/23 |
+| Passed on the first answer (as recorded) | 18/23; re-graded, the refusal also passed first try (19/23). The 4 designs that needed a retry each fixed a real error the verifier caught |
 | API cost for the whole suite | $0.069 |
 | Mean model calls per case | 3.1 |
 
@@ -136,14 +139,14 @@ npm run dev
 
 ## Checks
 
-CI runs these on every push. None of them call the API.
+CI runs these on pushes to `main` and on pull requests. None of them call the API.
 
 ```powershell
 cd backend
 uv run ruff check app evals tests; uv run ruff format --check app evals tests
 uv run mypy app evals tests; uv run pytest
 
-cd frontend
+Set-Location ../frontend
 npm test; npm run lint; npm run build
 ```
 
