@@ -24,7 +24,7 @@ services:
         sync: false
       - key: ANTHROPIC_MODEL
         value: claude-haiku-5-5
-      # The Netlify site's URL as a JSON list, e.g. ["https://partscout.netlify.app"].
+      # The Netlify site URL (a plain URL, a comma-separated list, or a JSON list).
       - key: CORS_ORIGINS
         sync: false
       # Demo spend limits (app/demo.py). In memory, so they reset when the service restarts.
