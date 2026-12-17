@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type DesignResult, type Infeasibility, type Part, type RunStats } from './api'
+import { EXAMPLE_PARTS, EXAMPLES, type Example } from './examples'
 
 const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
 // Matches the verifier's ESTIMATE_MARGIN: a peak above this share of an estimated limit
@@ -82,18 +83,31 @@ export default function App() {
   const [result, setResult] = useState<DesignResult | null>(null)
   const [designError, setDesignError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  // The saved example on show, if the result came from one rather than a live run.
+  const [example, setExample] = useState<Example | null>(null)
 
   const [parts, setParts] = useState<Part[]>([])
   const [partsError, setPartsError] = useState<string | null>(null)
   const [category, setCategory] = useState('all')
+  // The hosted API sleeps when idle; say so if the catalog takes a while to arrive.
+  const [slow, setSlow] = useState(false)
 
   useEffect(() => {
-    api.listParts().then(setParts, (err: unknown) => {
-      setPartsError(err instanceof Error ? err.message : String(err))
-    })
+    const timer = setTimeout(() => setSlow(true), 4000)
+    api
+      .listParts()
+      .then(setParts, (err: unknown) => {
+        setPartsError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => clearTimeout(timer))
+    return () => clearTimeout(timer)
   }, [])
 
-  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
+  // Example parts first, so saved examples render before the catalog loads.
+  const partsById = useMemo(
+    () => new Map([...EXAMPLE_PARTS, ...parts].map((p) => [p.id, p])),
+    [parts],
+  )
   const categories = useMemo(() => [...new Set(parts.map((p) => p.category))].sort(), [parts])
   const shownParts = category === 'all' ? parts : parts.filter((p) => p.category === category)
   const design = result?.design ?? null
@@ -114,6 +128,7 @@ export default function App() {
     e.preventDefault()
     setSubmitting(true)
     setResult(null)
+    setExample(null)
     setDesignError(null)
     try {
       setResult(await api.createDesign(prompt))
@@ -155,6 +170,31 @@ export default function App() {
             )}
           </div>
         </form>
+        <div className="examples">
+          <span className="stats">Or open a saved example (free, from a real run):</span>
+          {EXAMPLES.map((ex) => (
+            <button
+              key={ex.id}
+              type="button"
+              className={example?.id === ex.id ? 'chip active' : 'chip'}
+              disabled={submitting}
+              onClick={() => {
+                setPrompt(ex.prompt)
+                setResult(ex.result)
+                setExample(ex)
+                setDesignError(null)
+              }}
+            >
+              {ex.label}
+            </button>
+          ))}
+        </div>
+        {example && (
+          <p className="stats">
+            Saved result for this prompt from an eval run on {example.result.stats.model}. Edit
+            the text and press Design it to run the agent live.
+          </p>
+        )}
         {designError && <p className="notice">{designError}</p>}
         {result && design && (
           <div className="design">
@@ -348,6 +388,12 @@ export default function App() {
           </select>
         </div>
         {partsError && <p className="notice">Could not load the catalog: {partsError}</p>}
+        {slow && !partsError && parts.length === 0 && (
+          <p className="notice">
+            Waking up the API: the free host sleeps when idle, so this can take up to a
+            minute. The saved examples above work in the meantime.
+          </p>
+        )}
         <div className="table-wrap">
           <table>
             <thead>

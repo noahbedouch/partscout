@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agent import LLMClient
+from app.pricing import cost_usd
 
 
 @dataclass
@@ -74,18 +75,6 @@ def _usage_of(response: Any) -> dict[str, int]:
         "cache_read": u.cache_read_input_tokens or 0,
         "cache_write": u.cache_creation_input_tokens or 0,
     }
-
-
-def cost_usd(usage: dict[str, int], price: tuple[float, float]) -> float:
-    """Dollars for a usage total. Cache writes bill at 1.25x input, cache reads at 0.1x."""
-    p_in, p_out = price
-    dollars = (
-        usage["input"] * p_in
-        + usage["cache_write"] * p_in * 1.25
-        + usage["cache_read"] * p_in * 0.1
-        + usage["output"] * p_out
-    ) / 1_000_000
-    return round(dollars, 6)
 
 
 class BudgetExhausted(Exception):

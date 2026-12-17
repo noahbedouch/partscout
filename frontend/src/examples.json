@@ -1,0 +1,2152 @@
+{
+ "source_run": "20261217T051436Z-4c88ad-live-claude-haiku-5-5",
+ "examples": [
+  {
+   "id": "robot-arm-4dof",
+   "label": "4-servo robot arm",
+   "prompt": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+   "result": {
+    "design": {
+     "project": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+     "subsystems": [
+      {
+       "name": "Control",
+       "purpose": "Arduino Uno generates four servo PWM signals and runs the arm's motion code."
+      },
+      {
+       "name": "Power",
+       "purpose": "2S LiPo pack feeds two 5V 5.5A buck regulators for the servos and a 5V 2.5A buck for the Uno."
+      },
+      {
+       "name": "Actuation",
+       "purpose": "Four MG996R high-torque metal-gear servos drive the four joints."
+      }
+     ],
+     "bom_lines": [
+      {
+       "part_id": "arduino-uno-r3",
+       "quantity": 1,
+       "subsystem": "Control",
+       "reason": "Requested controller; provides 6 PWM pins for the four servo signals."
+      },
+      {
+       "part_id": "towerpro-mg996r",
+       "quantity": 4,
+       "subsystem": "Actuation",
+       "reason": "Requested high-torque servos for the four axes."
+      },
+      {
+       "part_id": "lipo-2s-2200-25c",
+       "quantity": 1,
+       "subsystem": "Power",
+       "reason": "2S 7.4V LiPo pack as the requested battery; within the 6.4-8.4V input range of both buck regulators."
+      },
+      {
+       "part_id": "pololu-d36v50f5",
+       "quantity": 2,
+       "subsystem": "Power",
+       "reason": "5V 5.5A regulators; each feeds two servos, so peak stall current (5A per pair) stays under its limit. A single one cannot cover four 2.5A-stall servos."
+      },
+      {
+       "part_id": "pololu-d24v22f5",
+       "quantity": 1,
+       "subsystem": "Power",
+       "reason": "Dedicated 5V 2.5A regulator for the Uno so controller current never loads the servo supplies."
+      }
+     ],
+     "power_connections": [
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d36v50f5",
+       "load_input": "VIN",
+       "quantity": 1,
+       "source_unit": null
+      },
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d36v50f5",
+       "load_input": "VIN",
+       "quantity": 1,
+       "source_unit": null
+      },
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d24v22f5",
+       "load_input": "VIN",
+       "quantity": 1,
+       "source_unit": null
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "load": "towerpro-mg996r",
+       "load_input": "V+",
+       "quantity": 2,
+       "source_unit": 1
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "load": "towerpro-mg996r",
+       "load_input": "V+",
+       "quantity": 2,
+       "source_unit": 2
+      },
+      {
+       "source": "pololu-d24v22f5",
+       "source_output": "VOUT",
+       "load": "arduino-uno-r3",
+       "load_input": "USB / 5V pin (regulated)",
+       "quantity": 1,
+       "source_unit": null
+      }
+     ],
+     "signal_connections": [
+      {
+       "provider": "arduino-uno-r3",
+       "consumer": "towerpro-mg996r",
+       "interface": "pwm",
+       "quantity": null
+      }
+     ],
+     "output_settings": [],
+     "notes": [
+      "Servos take PWM directly from Uno PWM pins (D3, D5, D6, D9 suggested); no servo driver board needed for four servos. The MG996R signal is compatible with the Uno's 5V logic.",
+      "Each regulator feeds two servos, so no single regulator carries more than about 5A stall current.",
+      "Use a common ground across the battery, both servo regulators, the Uno regulator, and the Uno.",
+      "Buy separately: a 2S LiPo balance charger with LiPo-safe storage bag, an XT60 connector pair if the pack needs one, jumper wires, a chassis/arm structure and fasteners, and a bulk capacitor (470-1000uF) across the servo supply to absorb stall spikes.",
+      "Add a power switch and a fuse on the battery lead. Keep the Uno's barrel jack unused, since the Uno is powered from its 5V pin."
+     ],
+     "warnings": [],
+     "power_steps": [
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "source_unit": null,
+       "voltage": "6.4-8.4V",
+       "loads": [
+        {
+         "part_id": "pololu-d36v50f5",
+         "input": "VIN",
+         "quantity": 1
+        },
+        {
+         "part_id": "pololu-d36v50f5",
+         "input": "VIN",
+         "quantity": 1
+        },
+        {
+         "part_id": "pololu-d24v22f5",
+         "input": "VIN",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 8859.0,
+       "max_ma": 55000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "source_unit": 1,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "towerpro-mg996r",
+         "input": "V+",
+         "quantity": 2
+        }
+       ],
+       "peak_ma": 5000.0,
+       "max_ma": 5500.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "source_unit": 2,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "towerpro-mg996r",
+         "input": "V+",
+         "quantity": 2
+        }
+       ],
+       "peak_ma": 5000.0,
+       "max_ma": 5500.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d24v22f5",
+       "source_output": "VOUT",
+       "source_unit": null,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "arduino-uno-r3",
+         "input": "USB / 5V pin (regulated)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 200.0,
+       "max_ma": 2500.0,
+       "max_estimated": false
+      }
+     ],
+     "total_cost_usd": 148.45,
+     "budget_usd": 175.0
+    },
+    "infeasible": null,
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 2,
+     "tool_calls": 6,
+     "input_tokens": 6,
+     "output_tokens": 3316,
+     "cache_read_tokens": 4137,
+     "cache_write_tokens": 8261,
+     "rejected_submissions": 0,
+     "verification_rounds": 1
+    }
+   }
+  },
+  {
+   "id": "quadruped-12-servo",
+   "label": "12-servo quadruped",
+   "prompt": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+   "result": {
+    "design": {
+     "project": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+     "subsystems": [
+      {
+       "name": "control",
+       "purpose": "Raspberry Pi Pico runs the gait and reads the front distance sensor over I2C."
+      },
+      {
+       "name": "power",
+       "purpose": "2S LiPo feeds two 5V 5.5A buck regulators for the servo rails and one 5V 2.5A buck for logic and sensor."
+      },
+      {
+       "name": "actuation",
+       "purpose": "12 MG90S metal-gear micro servos (3 per leg) driven by two 16-channel PCA9685 boards, six servos per board."
+      },
+      {
+       "name": "sensing",
+       "purpose": "VL53L0X time-of-flight distance sensor on the front of the robot, I2C."
+      }
+     ],
+     "bom_lines": [
+      {
+       "part_id": "lipo-2s-2200-25c",
+       "quantity": 1,
+       "subsystem": "power",
+       "reason": "7.4V pack gives enough headroom for 5V buck regulators and delivers high current for stalled servos."
+      },
+      {
+       "part_id": "pololu-d36v50f5",
+       "quantity": 2,
+       "subsystem": "power",
+       "reason": "One 5V 5.5A regulator per servo board; each covers six MG90S at stall (about 4.2A peak)."
+      },
+      {
+       "part_id": "pololu-d24v22f5",
+       "quantity": 1,
+       "subsystem": "power",
+       "reason": "5V 2.5A rail for the Pico and the sensor, separate from the servo rails so servo spikes do not brown out logic."
+      },
+      {
+       "part_id": "raspberry-pi-pico",
+       "quantity": 1,
+       "subsystem": "control",
+       "reason": "Cheap 3.3V RP2040 board with enough I2C and GPIO for the gait controller."
+      },
+      {
+       "part_id": "adafruit-pca9685",
+       "quantity": 2,
+       "subsystem": "actuation",
+       "reason": "Two 16-channel servo drivers over I2C, giving 12 PWM outputs for 12 servos with a separate V+ rail each."
+      },
+      {
+       "part_id": "towerpro-mg90s",
+       "quantity": 12,
+       "subsystem": "actuation",
+       "reason": "Metal-gear micro servo, the strongest affordable option whose stall current fits the regulator budget; three per leg."
+      },
+      {
+       "part_id": "adafruit-vl53l0x",
+       "quantity": 1,
+       "subsystem": "sensing",
+       "reason": "I2C time-of-flight sensor with onboard level shifting, so it works directly with the 3.3V Pico and needs no extra wiring."
+      }
+     ],
+     "power_connections": [
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d36v50f5",
+       "load_input": "VIN",
+       "quantity": 1,
+       "source_unit": 1
+      },
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d36v50f5",
+       "load_input": "VIN",
+       "quantity": 1,
+       "source_unit": 1
+      },
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "load": "pololu-d24v22f5",
+       "load_input": "VIN",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "load": "adafruit-pca9685",
+       "load_input": "V+ (servo rail)",
+       "quantity": 1,
+       "source_unit": 1
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "load": "adafruit-pca9685",
+       "load_input": "V+ (servo rail)",
+       "quantity": 1,
+       "source_unit": 2
+      },
+      {
+       "source": "pololu-d24v22f5",
+       "source_output": "VOUT",
+       "load": "raspberry-pi-pico",
+       "load_input": "VSYS pin",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "raspberry-pi-pico",
+       "source_output": "3V3(OUT) pin",
+       "load": "adafruit-pca9685",
+       "load_input": "VCC (logic)",
+       "quantity": 2,
+       "source_unit": null
+      },
+      {
+       "source": "raspberry-pi-pico",
+       "source_output": "3V3(OUT) pin",
+       "load": "adafruit-vl53l0x",
+       "load_input": "VIN",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "adafruit-pca9685",
+       "source_output": "Servo headers (V+ rail)",
+       "load": "towerpro-mg90s",
+       "load_input": "V+",
+       "quantity": 6,
+       "source_unit": 1
+      },
+      {
+       "source": "adafruit-pca9685",
+       "source_output": "Servo headers (V+ rail)",
+       "load": "towerpro-mg90s",
+       "load_input": "V+",
+       "quantity": 6,
+       "source_unit": 2
+      }
+     ],
+     "signal_connections": [
+      {
+       "provider": "raspberry-pi-pico",
+       "consumer": "adafruit-pca9685",
+       "interface": "i2c",
+       "quantity": 2
+      },
+      {
+       "provider": "raspberry-pi-pico",
+       "consumer": "adafruit-vl53l0x",
+       "interface": "i2c",
+       "quantity": null
+      },
+      {
+       "provider": "adafruit-pca9685",
+       "consumer": "towerpro-mg90s",
+       "interface": "pwm",
+       "quantity": 12
+      }
+     ],
+     "output_settings": [],
+     "notes": [
+      "Battery: the 2S LiPo needs a balance charger and a low-voltage cutoff; buy these separately, along with an XT60 lead if needed.",
+      "Address: both PCA9685 boards ship at 0x40. Solder the A0 jumper on the second board so it reads 0x41 before connecting them to the same I2C bus.",
+      "Servo wiring: servos 1-6 plug into the first board's headers and servos 7-12 into the second board's headers; each board's V+ rail is fed by its own 5V regulator.",
+      "Sensor: mount the VL53L0X on the front of the chassis facing forward.",
+      "Hardware not in catalog: chassis, leg linkages, servo horns and screws, jumper wire, and a 2S battery holder or strap.",
+      "Gait: MG90S servos are light-duty; keep the robot light or expect weak lifting. Stepping the legs one at a time reduces peak current."
+     ],
+     "warnings": [
+      {
+       "check": "power_current",
+       "severity": "warning",
+       "message": "adafruit-pca9685 #1 'Servo headers (V+ rail)' peaks at 4.20A, 84% of an estimated 5.00A limit that isn't a manufacturer rating; there's little margin, so consider splitting the load across more units or supplies"
+      },
+      {
+       "check": "power_current",
+       "severity": "warning",
+       "message": "adafruit-pca9685 #2 'Servo headers (V+ rail)' peaks at 4.20A, 84% of an estimated 5.00A limit that isn't a manufacturer rating; there's little margin, so consider splitting the load across more units or supplies"
+      },
+      {
+       "check": "i2c_address",
+       "severity": "warning",
+       "message": "2 devices share I2C address 0x40 on raspberry-pi-pico (adafruit-pca9685); change addresses (jumpers or XSHUT pins) or use a second bus"
+      }
+     ],
+     "power_steps": [
+      {
+       "source": "lipo-2s-2200-25c",
+       "source_output": "Pack",
+       "source_unit": null,
+       "voltage": "6.4-8.4V",
+       "loads": [
+        {
+         "part_id": "pololu-d36v50f5",
+         "input": "VIN",
+         "quantity": 1
+        },
+        {
+         "part_id": "pololu-d36v50f5",
+         "input": "VIN",
+         "quantity": 1
+        },
+        {
+         "part_id": "pololu-d24v22f5",
+         "input": "VIN",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 7436.0,
+       "max_ma": 55000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "source_unit": 1,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "adafruit-pca9685",
+         "input": "V+ (servo rail)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 4200.0,
+       "max_ma": 5500.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d36v50f5",
+       "source_output": "VOUT",
+       "source_unit": 2,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "adafruit-pca9685",
+         "input": "V+ (servo rail)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 4200.0,
+       "max_ma": 5500.0,
+       "max_estimated": false
+      },
+      {
+       "source": "pololu-d24v22f5",
+       "source_output": "VOUT",
+       "source_unit": null,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "raspberry-pi-pico",
+         "input": "VSYS pin",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 160.0,
+       "max_ma": 2500.0,
+       "max_estimated": false
+      },
+      {
+       "source": "raspberry-pi-pico",
+       "source_output": "3V3(OUT) pin",
+       "source_unit": null,
+       "voltage": "3.3V",
+       "loads": [
+        {
+         "part_id": "adafruit-pca9685",
+         "input": "VCC (logic)",
+         "quantity": 2
+        },
+        {
+         "part_id": "adafruit-vl53l0x",
+         "input": "VIN",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 60.0,
+       "max_ma": 300.0,
+       "max_estimated": false
+      },
+      {
+       "source": "adafruit-pca9685",
+       "source_output": "Servo headers (V+ rail)",
+       "source_unit": 1,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "towerpro-mg90s",
+         "input": "V+",
+         "quantity": 6
+        }
+       ],
+       "peak_ma": 4200.0,
+       "max_ma": 5000.0,
+       "max_estimated": true
+      },
+      {
+       "source": "adafruit-pca9685",
+       "source_output": "Servo headers (V+ rail)",
+       "source_unit": 2,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "towerpro-mg90s",
+         "input": "V+",
+         "quantity": 6
+        }
+       ],
+       "peak_ma": 4200.0,
+       "max_ma": 5000.0,
+       "max_estimated": true
+      }
+     ],
+     "total_cost_usd": 189.7,
+     "budget_usd": 250.0
+    },
+    "infeasible": null,
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 3,
+     "tool_calls": 8,
+     "input_tokens": 8,
+     "output_tokens": 7312,
+     "cache_read_tokens": 15400,
+     "cache_write_tokens": 16147,
+     "rejected_submissions": 1,
+     "verification_rounds": 2
+    }
+   }
+  },
+  {
+   "id": "camera-slider",
+   "label": "Camera slider",
+   "prompt": "A motorized camera slider: a NEMA 17 stepper moves the carriage and a small servo tilts the camera, controlled by an Arduino Uno. Wall powered.",
+   "result": {
+    "design": {
+     "project": "A motorized camera slider: a NEMA 17 stepper moves the carriage and a small servo tilts the camera, controlled by an Arduino Uno. Wall powered.",
+     "subsystems": [
+      {
+       "name": "Control",
+       "purpose": "Arduino Uno generates STEP/DIR pulses for the slider stepper and PWM for the tilt servo."
+      },
+      {
+       "name": "Power",
+       "purpose": "Two 12V wall adapters: one dedicated to the stepper driver motor supply, one feeding the Uno and a 5V UBEC for the tilt servo."
+      },
+      {
+       "name": "Actuation",
+       "purpose": "A4988 driver runs the NEMA 17 that moves the carriage; MG90S servo tilts the camera."
+      }
+     ],
+     "bom_lines": [
+      {
+       "part_id": "arduino-uno-r3",
+       "quantity": 1,
+       "subsystem": "Control",
+       "reason": "Requested controller; 5V logic, 6 PWM pins, and a barrel jack that takes the 12V adapter."
+      },
+      {
+       "part_id": "pololu-a4988",
+       "quantity": 1,
+       "subsystem": "Actuation",
+       "reason": "Step/direction driver for the NEMA 17 with adjustable current limit; runs on 12V motor supply and 3.3V logic."
+      },
+      {
+       "part_id": "nema17-17hs4401",
+       "quantity": 1,
+       "subsystem": "Actuation",
+       "reason": "Requested NEMA 17 stepper that moves the carriage."
+      },
+      {
+       "part_id": "towerpro-mg90s",
+       "quantity": 1,
+       "subsystem": "Actuation",
+       "reason": "Metal-gear micro servo with enough torque for tilting a camera; sturdier than the SG90."
+      },
+      {
+       "part_id": "wall-adapter-12v-2a",
+       "quantity": 2,
+       "subsystem": "Power",
+       "reason": "One adapter powers the stepper driver motor supply (1.7A peak); the second powers the Uno and servo UBEC, keeping each adapter under its 2A limit."
+      },
+      {
+       "part_id": "adafruit-ubec-5v-3a",
+       "quantity": 1,
+       "subsystem": "Power",
+       "reason": "Steps 12V down to a clean 5V for the tilt servo, with 3A capacity well above the servo's stall current."
+      }
+     ],
+     "power_connections": [
+      {
+       "source": "wall-adapter-12v-2a",
+       "source_output": "Barrel 12V",
+       "load": "pololu-a4988",
+       "load_input": "VMOT (motor supply)",
+       "quantity": null,
+       "source_unit": 1
+      },
+      {
+       "source": "wall-adapter-12v-2a",
+       "source_output": "Barrel 12V",
+       "load": "arduino-uno-r3",
+       "load_input": "VIN / barrel jack",
+       "quantity": null,
+       "source_unit": 2
+      },
+      {
+       "source": "wall-adapter-12v-2a",
+       "source_output": "Barrel 12V",
+       "load": "adafruit-ubec-5v-3a",
+       "load_input": "VIN",
+       "quantity": null,
+       "source_unit": 2
+      },
+      {
+       "source": "arduino-uno-r3",
+       "source_output": "3.3V pin",
+       "load": "pololu-a4988",
+       "load_input": "VDD (logic)",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "adafruit-ubec-5v-3a",
+       "source_output": "VOUT",
+       "load": "towerpro-mg90s",
+       "load_input": "V+",
+       "quantity": null,
+       "source_unit": null
+      }
+     ],
+     "signal_connections": [
+      {
+       "provider": "arduino-uno-r3",
+       "consumer": "pololu-a4988",
+       "interface": "gpio",
+       "quantity": 1
+      },
+      {
+       "provider": "arduino-uno-r3",
+       "consumer": "towerpro-mg90s",
+       "interface": "pwm",
+       "quantity": 1
+      },
+      {
+       "provider": "pololu-a4988",
+       "consumer": "nema17-17hs4401",
+       "interface": "stepper",
+       "quantity": 1
+      }
+     ],
+     "output_settings": [],
+     "notes": [
+      "Stepper wiring: the NEMA 17 coils plug into the A4988 2B/2A/1A/1B outputs; add a 100uF electrolytic across VMOT/GND at the driver.",
+      "Set the A4988 current limit (trim pot) to about 1.2 to 1.4A rather than the motor's 1.7A rating to reduce heat and supply load.",
+      "The A4988 needs a heatsink (and ideally a small fan) when driving the stepper near its rated current.",
+      "Driver control pins: connect the A4988 STEP and DIR pins to two Uno digital GPIO pins. Tie RESET to SLEEP so the driver stays enabled.",
+      "Servo signal wire goes to any Uno PWM pin (3, 5, 6, 9, 10 or 11). Servo ground must share ground with the Uno, UBEC and driver.",
+      "Keep the two 12V adapters' grounds common with the Uno and driver logic ground.",
+      "Jumper wire, barrel-jack or screw-terminal adapters, and camera mounting bracket, linear rail, belt and carriage hardware are not in the catalog and must be sourced separately."
+     ],
+     "warnings": [
+      {
+       "check": "driver_current",
+       "severity": "warning",
+       "message": "pololu-a4988 needs a heatsink or fan to drive nema17-17hs4401 at 1.70A"
+      }
+     ],
+     "power_steps": [
+      {
+       "source": "wall-adapter-12v-2a",
+       "source_output": "Barrel 12V",
+       "source_unit": 1,
+       "voltage": "11.5-12.5V",
+       "loads": [
+        {
+         "part_id": "pololu-a4988",
+         "input": "VMOT (motor supply)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 1700.0,
+       "max_ma": 2000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "wall-adapter-12v-2a",
+       "source_output": "Barrel 12V",
+       "source_unit": 2,
+       "voltage": "11.5-12.5V",
+       "loads": [
+        {
+         "part_id": "arduino-uno-r3",
+         "input": "VIN / barrel jack",
+         "quantity": 1
+        },
+        {
+         "part_id": "adafruit-ubec-5v-3a",
+         "input": "VIN",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 571.0,
+       "max_ma": 2000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "arduino-uno-r3",
+       "source_output": "3.3V pin",
+       "source_unit": null,
+       "voltage": "3.3V",
+       "loads": [
+        {
+         "part_id": "pololu-a4988",
+         "input": "VDD (logic)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 8.0,
+       "max_ma": 50.0,
+       "max_estimated": false
+      },
+      {
+       "source": "adafruit-ubec-5v-3a",
+       "source_output": "VOUT",
+       "source_unit": null,
+       "voltage": "5V",
+       "loads": [
+        {
+         "part_id": "towerpro-mg90s",
+         "input": "V+",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 700.0,
+       "max_ma": 3000.0,
+       "max_estimated": false
+      }
+     ],
+     "total_cost_usd": 84.5,
+     "budget_usd": null
+    },
+    "infeasible": null,
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 4,
+     "tool_calls": 10,
+     "input_tokens": 10,
+     "output_tokens": 5994,
+     "cache_read_tokens": 21782,
+     "cache_write_tokens": 13463,
+     "rejected_submissions": 1,
+     "verification_rounds": 2
+    }
+   }
+  },
+  {
+   "id": "esp32-ultrasonic-array",
+   "label": "ESP32 + 4 ultrasonic sensors",
+   "prompt": "A wall-mounted presence sensor: four HC-SR04 ultrasonic sensors pointing in different directions, read by an ESP32, powered from a USB adapter.",
+   "result": {
+    "design": {
+     "project": "A wall-mounted presence sensor: four HC-SR04 ultrasonic sensors pointing in different directions, read by an ESP32, powered from a USB adapter.",
+     "subsystems": [
+      {
+       "name": "control",
+       "purpose": "ESP32 reads four HC-SR04 ultrasonic sensors and runs presence logic"
+      },
+      {
+       "name": "power",
+       "purpose": "USB-C 5V wall adapter feeds the ESP32 and sensors, with a 3.3V LDO for the level shifter reference"
+      },
+      {
+       "name": "sensing",
+       "purpose": "Four HC-SR04 ultrasonic sensors pointing in different directions"
+      },
+      {
+       "name": "level_shifting",
+       "purpose": "Translates 5V HC-SR04 TRIG/ECHO lines to and from the 3.3V ESP32"
+      }
+     ],
+     "bom_lines": [
+      {
+       "part_id": "esp32-devkitc-v4",
+       "quantity": 1,
+       "subsystem": "control",
+       "reason": "Main controller with enough GPIO for 8 sensor lines and Wi-Fi for presence reporting."
+      },
+      {
+       "part_id": "hc-sr04",
+       "quantity": 4,
+       "subsystem": "sensing",
+       "reason": "Four ultrasonic range sensors, one per direction, as requested."
+      },
+      {
+       "part_id": "sparkfun-logic-level-converter",
+       "quantity": 2,
+       "subsystem": "level_shifting",
+       "reason": "Two 4-channel bidirectional shifters cover 4 TRIG and 4 ECHO lines between the 5V sensors and 3.3V ESP32."
+      },
+      {
+       "part_id": "usb-c-5v-3a-psu",
+       "quantity": 1,
+       "subsystem": "power",
+       "reason": "5.1V 3A USB-C wall adapter powers the ESP32 over USB and the sensors; total peak draw is well under 3A."
+      },
+      {
+       "part_id": "ams1117-3v3-module",
+       "quantity": 1,
+       "subsystem": "power",
+       "reason": "Makes the 3.3V low-side reference for the level shifters from the 5V adapter."
+      }
+     ],
+     "power_connections": [
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "load": "esp32-devkitc-v4",
+       "load_input": "USB / 5V pin",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "load": "hc-sr04",
+       "load_input": "VCC",
+       "quantity": 4,
+       "source_unit": null
+      },
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "load": "ams1117-3v3-module",
+       "load_input": "VIN",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "load": "sparkfun-logic-level-converter",
+       "load_input": "HV (high side reference)",
+       "quantity": 2,
+       "source_unit": null
+      },
+      {
+       "source": "ams1117-3v3-module",
+       "source_output": "VOUT",
+       "load": "sparkfun-logic-level-converter",
+       "load_input": "LV (low side reference)",
+       "quantity": 2,
+       "source_unit": null
+      }
+     ],
+     "signal_connections": [
+      {
+       "provider": "esp32-devkitc-v4",
+       "consumer": "hc-sr04",
+       "interface": "gpio",
+       "quantity": 4
+      },
+      {
+       "provider": "esp32-devkitc-v4",
+       "consumer": "sparkfun-logic-level-converter",
+       "interface": "gpio",
+       "quantity": 2
+      }
+     ],
+     "output_settings": [],
+     "notes": [
+      "Level shifting: each HC-SR04 TRIG input is driven from an ESP32 GPIO through a shifter channel (3.3V side to ESP32, 5V side to sensor), and each ECHO is shifted 5V to 3.3V through the same shifter. Use 8 of the 8 channels across the two boards, one TRIG and one ECHO per sensor.",
+      "Assign each sensor its own pair of ESP32 GPIOs (TRIG output, ECHO input); avoid strapping pins such as GPIO0, GPIO2, and GPIO12 for the sensors.",
+      "Buy hookup wire, a wall-mount enclosure or bracket, mounting hardware, and a USB-C cable for the adapter-to-board link.",
+      "Mount the sensors facing different directions with a bracket; keep ECHO wiring short to reduce noise.",
+      "Presence logic runs on the ESP32; Wi-Fi bursts can spike current, so the 3A adapter gives comfortable headroom."
+     ],
+     "warnings": [
+      {
+       "check": "signal_wiring",
+       "severity": "warning",
+       "message": "sparkfun-logic-level-converter doesn't need gpio; ignored that connection"
+      },
+      {
+       "check": "logic_level",
+       "severity": "warning",
+       "message": "route these signals through the level shifter: esp32-devkitc-v4 (3.3V) -> hc-sr04 (5V) gpio"
+      }
+     ],
+     "power_steps": [
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "source_unit": null,
+       "voltage": "5-5.25V",
+       "loads": [
+        {
+         "part_id": "esp32-devkitc-v4",
+         "input": "USB / 5V pin",
+         "quantity": 1
+        },
+        {
+         "part_id": "hc-sr04",
+         "input": "VCC",
+         "quantity": 4
+        },
+        {
+         "part_id": "ams1117-3v3-module",
+         "input": "VIN",
+         "quantity": 1
+        },
+        {
+         "part_id": "sparkfun-logic-level-converter",
+         "input": "HV (high side reference)",
+         "quantity": 2
+        }
+       ],
+       "peak_ma": 567.0,
+       "max_ma": 3000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "ams1117-3v3-module",
+       "source_output": "VOUT",
+       "source_unit": null,
+       "voltage": "3.3V",
+       "loads": [
+        {
+         "part_id": "sparkfun-logic-level-converter",
+         "input": "LV (low side reference)",
+         "quantity": 2
+        }
+       ],
+       "peak_ma": 2.0,
+       "max_ma": 800.0,
+       "max_estimated": false
+      }
+     ],
+     "total_cost_usd": 43.9,
+     "budget_usd": null
+    },
+    "infeasible": null,
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 3,
+     "tool_calls": 8,
+     "input_tokens": 8,
+     "output_tokens": 4137,
+     "cache_read_tokens": 10759,
+     "cache_write_tokens": 10053,
+     "rejected_submissions": 0,
+     "verification_rounds": 1
+    }
+   }
+  },
+  {
+   "id": "wifi-logger-under-32",
+   "label": "WiFi logger under $32",
+   "prompt": "A WiFi logger for temperature, humidity and air pressure in my basement, powered from a USB wall adapter, under $32 total.",
+   "result": {
+    "design": {
+     "project": "A WiFi logger for temperature, humidity and air pressure in my basement, powered from a USB wall adapter, under $32 total.",
+     "subsystems": [
+      {
+       "name": "Control and WiFi logging",
+       "purpose": "Raspberry Pi Pico W reads the sensor and sends readings over 2.4 GHz WiFi."
+      },
+      {
+       "name": "Sensing",
+       "purpose": "BME280 measures temperature, humidity and barometric pressure over I2C."
+      },
+      {
+       "name": "Power",
+       "purpose": "USB-C 5V wall adapter powers the Pico W, which supplies 3.3V to the sensor."
+      }
+     ],
+     "bom_lines": [
+      {
+       "part_id": "raspberry-pi-pico-w",
+       "quantity": 1,
+       "subsystem": "Control and WiFi logging",
+       "reason": "Cheapest catalog board with WiFi; fits the $32 budget, and its 3.3V logic matches the BME280."
+      },
+      {
+       "part_id": "adafruit-bme280",
+       "quantity": 1,
+       "subsystem": "Sensing",
+       "reason": "Measures temperature, humidity and pressure in one I2C sensor, and its VIN accepts 3.3V."
+      },
+      {
+       "part_id": "usb-c-5v-3a-psu",
+       "quantity": 1,
+       "subsystem": "Power",
+       "reason": "USB wall adapter as requested; 5.1V 3A far exceeds the logger's draw (about 50 mA peak)."
+      }
+     ],
+     "power_connections": [
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "load": "raspberry-pi-pico-w",
+       "load_input": "USB (VBUS)",
+       "quantity": null,
+       "source_unit": null
+      },
+      {
+       "source": "raspberry-pi-pico-w",
+       "source_output": "3V3(OUT) pin",
+       "load": "adafruit-bme280",
+       "load_input": "VIN",
+       "quantity": null,
+       "source_unit": null
+      }
+     ],
+     "signal_connections": [
+      {
+       "provider": "raspberry-pi-pico-w",
+       "consumer": "adafruit-bme280",
+       "interface": "i2c",
+       "quantity": null
+      }
+     ],
+     "output_settings": [],
+     "notes": [
+      "Wire the BME280 to the Pico W's I2C0 pins (SDA/SCL) and use the 3V3 pin for power, with ground shared between them.",
+      "The Pico W has built-in WiFi, so set your SSID and password in the MicroPython or C code. Send readings to a server, MQTT broker, or a service such as ThingSpeak.",
+      "Buy a USB-C cable and a USB-C to USB-A or USB-C adapter as needed, plus a small enclosure, a few jumper wires or a Qwiic/STEMMA cable, and a basement-safe mounting spot. These are not in the catalog.",
+      "Pico W draws about 45 mA typical and 300 mA peak during WiFi bursts, well within the adapter's 3A rating."
+     ],
+     "warnings": [],
+     "power_steps": [
+      {
+       "source": "usb-c-5v-3a-psu",
+       "source_output": "USB-C 5V",
+       "source_unit": null,
+       "voltage": "5-5.25V",
+       "loads": [
+        {
+         "part_id": "raspberry-pi-pico-w",
+         "input": "USB (VBUS)",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 301.0,
+       "max_ma": 3000.0,
+       "max_estimated": false
+      },
+      {
+       "source": "raspberry-pi-pico-w",
+       "source_output": "3V3(OUT) pin",
+       "source_unit": null,
+       "voltage": "3.3V",
+       "loads": [
+        {
+         "part_id": "adafruit-bme280",
+         "input": "VIN",
+         "quantity": 1
+        }
+       ],
+       "peak_ma": 1.0,
+       "max_ma": 300.0,
+       "max_estimated": false
+      }
+     ],
+     "total_cost_usd": 29.95,
+     "budget_usd": 32.0
+    },
+    "infeasible": null,
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 4,
+     "tool_calls": 7,
+     "input_tokens": 10,
+     "output_tokens": 1989,
+     "cache_read_tokens": 18059,
+     "cache_write_tokens": 9005,
+     "rejected_submissions": 0,
+     "verification_rounds": 1
+    }
+   }
+  },
+  {
+   "id": "robot-arm-6dof-under-70",
+   "label": "Over budget",
+   "prompt": "A 6-axis robot arm with six MG996R servos, powered from a LiPo pack, all for under $70.",
+   "result": {
+    "design": null,
+    "infeasible": {
+     "reason": "over_budget",
+     "explanation": "Six TowerPro MG996R servos alone cost $60.00, and the cheapest LiPo pack in the catalog (2S 7.4V 2200mAh) is $20.00, so the servos plus battery already come to $80, over the $70 budget before adding a controller, servo driver, or regulator (the PCA9685 driver alone is $14.95). To make it work, the budget would need to rise to about $100+, or the servos would need to be swapped for a cheaper model, which would change the requested build.",
+     "minimum_parts": [
+      {
+       "part_id": "towerpro-mg996r",
+       "quantity": 6
+      },
+      {
+       "part_id": "lipo-2s-2200-25c",
+       "quantity": 1
+      }
+     ],
+     "minimum_cost_usd": 80.0,
+     "budget_usd": 70.0,
+     "missing": []
+    },
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 2,
+     "tool_calls": 6,
+     "input_tokens": 6,
+     "output_tokens": 1254,
+     "cache_read_tokens": 4120,
+     "cache_write_tokens": 9822,
+     "rejected_submissions": 0,
+     "verification_rounds": 1
+    }
+   }
+  },
+  {
+   "id": "oled-desk-clock",
+   "label": "Missing part",
+   "prompt": "A desk clock that gets the time over WiFi and shows it on a small OLED display, powered by USB.",
+   "result": {
+    "design": null,
+    "infeasible": {
+     "reason": "not_in_catalog",
+     "explanation": "The catalog has Wi-Fi microcontrollers (ESP32-DevKitC, Raspberry Pi Pico W) and a USB-C 5V supply that cover the timekeeping and power parts, but it has no OLED or any other display. Searches for OLED, display, screen, LCD, SSD1306, 128x64, graphic, and pixel all returned nothing, and there is no display category. Adding an I2C OLED module (or another display) to the catalog would make this build possible.",
+     "minimum_parts": [],
+     "minimum_cost_usd": null,
+     "budget_usd": null,
+     "missing": [
+      "OLED display (small I2C display, e.g. SSD1306 128x64)"
+     ]
+    },
+    "stats": {
+     "model": "claude-haiku-5-5",
+     "iterations": 7,
+     "tool_calls": 17,
+     "input_tokens": 16,
+     "output_tokens": 1962,
+     "cache_read_tokens": 63470,
+     "cache_write_tokens": 17928,
+     "rejected_submissions": 0,
+     "verification_rounds": 1
+    }
+   }
+  }
+ ],
+ "parts": [
+  {
+   "id": "adafruit-bme280",
+   "name": "Adafruit BME280 Temperature, Humidity, Pressure Sensor",
+   "manufacturer": "Adafruit",
+   "mpn": "2652",
+   "category": "sensor",
+   "price_usd": 14.95,
+   "url": "https://www.adafruit.com/product/2652",
+   "description": "Environmental sensor for temperature, humidity, and barometric pressure (and so approximate altitude). I2C or SPI, works with 3.3V or 5V controllers. Very low power.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 3.3,
+      "max_v": 5.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 1.0,
+    "current_peak_ma": 1.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "i2c",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "measures": "temperature, humidity, pressure",
+     "i2c_address_default": "0x77"
+    }
+   }
+  },
+  {
+   "id": "adafruit-pca9685",
+   "name": "Adafruit 16-Channel 12-bit PWM/Servo Driver (PCA9685)",
+   "manufacturer": "Adafruit",
+   "mpn": "815",
+   "category": "servo_driver",
+   "price_usd": 14.95,
+   "url": "https://www.adafruit.com/product/815",
+   "description": "Drives up to 16 servos over I2C using only two pins from the controller. Logic and servo power are separate: VCC powers the chip, and the V+ terminal block feeds one shared rail to all 16 servo headers (up to 6V). Servos plugged into the headers all draw from that rail, so it takes one supply. The rail's current limit here is an estimate; the board isn't formally rated. Its I2C pull-ups go to VCC, so with a 3.3V controller power VCC from 3.3V (5V on VCC puts 5V on the controller's I2C pins); with a 5V controller either works. Chainable via address jumpers.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VCC (logic)",
+      "min_v": 2.3,
+      "max_v": 5.5,
+      "optional": false
+     },
+     {
+      "name": "V+ (servo rail)",
+      "min_v": 4.8,
+      "max_v": 6.0,
+      "optional": true
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": "VCC (logic)",
+    "current_typical_ma": 10.0,
+    "current_peak_ma": 10.0,
+    "power_outputs": [
+     {
+      "name": "Servo headers (V+ rail)",
+      "min_v": 4.8,
+      "max_v": 6.0,
+      "nominal_v": null,
+      "max_current_ma": 5000.0,
+      "capacity_mah": null,
+      "fed_by": "V+ (servo rail)",
+      "current_estimated": true
+     }
+    ],
+    "interfaces_provided": [
+     {
+      "type": "pwm",
+      "count": 16
+     }
+    ],
+    "interfaces_required": [
+     {
+      "type": "i2c",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "pwm_resolution_bits": 12,
+     "i2c_address_default": "0x40",
+     "chainable": true,
+     "servo_rail_max_v": 6.0
+    }
+   }
+  },
+  {
+   "id": "adafruit-ubec-5v-3a",
+   "name": "Adafruit UBEC DC/DC Step-Down Converter 5V 3A",
+   "manufacturer": "Adafruit",
+   "mpn": "1385",
+   "category": "regulator",
+   "price_usd": 9.95,
+   "url": "https://www.adafruit.com/product/1385",
+   "description": "Hobby-style UBEC buck converter: 6-23V in, 5V out at 3A continuous. Common for powering servos from a LiPo pack. Comes with servo-style output plug.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 6.0,
+      "max_v": 23.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": 5.0,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "VOUT",
+      "min_v": 5.0,
+      "max_v": 5.0,
+      "nominal_v": null,
+      "max_current_ma": 3000.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "topology": "buck"
+    }
+   }
+  },
+  {
+   "id": "adafruit-vl53l0x",
+   "name": "Adafruit VL53L0X Time of Flight Distance Sensor",
+   "manufacturer": "Adafruit",
+   "mpn": "3317",
+   "category": "sensor",
+   "price_usd": 14.95,
+   "url": "https://www.adafruit.com/product/3317",
+   "description": "Laser time-of-flight distance sensor, about 3-120 cm in default mode (up to 200 cm in long-range mode). I2C. Breakout has a regulator and level shifting, so it works with 3.3V or 5V controllers. Narrower beam than ultrasonic.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 2.6,
+      "max_v": 5.5,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 19.0,
+    "current_peak_ma": 40.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "i2c",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "measures": "distance",
+     "range_min_cm": 3,
+     "range_max_cm": 200,
+     "i2c_address_default": "0x29"
+    }
+   }
+  },
+  {
+   "id": "ams1117-3v3-module",
+   "name": "AMS1117-3.3 LDO Regulator Module",
+   "manufacturer": "Generic (Advanced Monolithic Systems AMS1117)",
+   "mpn": "AMS1117-3.3 module",
+   "category": "regulator",
+   "price_usd": 1.0,
+   "url": "http://www.advanced-monolithic.com/pdf/ds1117.pdf",
+   "description": "Linear (LDO) regulator that turns 4.5-12V into 3.3V at up to about 800mA. Simple but wastes the voltage difference as heat, so keep input near 5V and current low.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 4.5,
+      "max_v": 12.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": 5.0,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "VOUT",
+      "min_v": 3.3,
+      "max_v": 3.3,
+      "nominal_v": null,
+      "max_current_ma": 800.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "topology": "linear",
+     "dropout_v": 1.1
+    }
+   }
+  },
+  {
+   "id": "arduino-uno-r3",
+   "name": "Arduino Uno Rev3",
+   "manufacturer": "Arduino",
+   "mpn": "A000066",
+   "category": "microcontroller",
+   "price_usd": 27.6,
+   "url": "https://store.arduino.cc/products/arduino-uno-rev3",
+   "description": "Classic ATmega328P microcontroller board. 5V logic, 14 digital I/O (6 PWM), 6 analog inputs. Beginner friendly, huge library support, no wireless.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN / barrel jack",
+      "min_v": 7.0,
+      "max_v": 20.0,
+      "optional": false
+     },
+     {
+      "name": "USB / 5V pin (regulated)",
+      "min_v": 4.75,
+      "max_v": 5.25,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": true,
+    "logic_level": "5V",
+    "logic_supply": null,
+    "current_typical_ma": 50.0,
+    "current_peak_ma": 200.0,
+    "power_outputs": [
+     {
+      "name": "3.3V pin",
+      "min_v": 3.3,
+      "max_v": 3.3,
+      "nominal_v": null,
+      "max_current_ma": 50.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [
+     {
+      "type": "gpio",
+      "count": 20
+     },
+     {
+      "type": "pwm",
+      "count": 6
+     },
+     {
+      "type": "adc",
+      "count": 6
+     },
+     {
+      "type": "i2c",
+      "count": 1
+     },
+     {
+      "type": "spi",
+      "count": 1
+     },
+     {
+      "type": "uart",
+      "count": 1
+     },
+     {
+      "type": "usb",
+      "count": 1
+     }
+    ],
+    "interfaces_required": [],
+    "attributes": {
+     "mcu": "ATmega328P",
+     "clock_mhz": 16,
+     "flash_kb": 32,
+     "wireless": false
+    }
+   }
+  },
+  {
+   "id": "esp32-devkitc-v4",
+   "name": "ESP32-DevKitC V4 (ESP32-WROOM-32E)",
+   "manufacturer": "Espressif",
+   "mpn": "ESP32-DEVKITC-32E",
+   "category": "microcontroller",
+   "price_usd": 10.0,
+   "url": "https://www.espressif.com/en/products/devkits/esp32-devkitc",
+   "description": "Dual-core 240 MHz microcontroller with Wi-Fi and Bluetooth. 3.3V logic (pins are NOT 5V tolerant). 16 LEDC PWM channels, many ADC pins. Wi-Fi transmit bursts draw a lot of current.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "USB / 5V pin",
+      "min_v": 4.75,
+      "max_v": 5.25,
+      "optional": false
+     },
+     {
+      "name": "3V3 pin (bypasses regulator)",
+      "min_v": 3.0,
+      "max_v": 3.6,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": true,
+    "logic_level": "3.3V",
+    "logic_supply": null,
+    "current_typical_ma": 80.0,
+    "current_peak_ma": 500.0,
+    "power_outputs": [],
+    "interfaces_provided": [
+     {
+      "type": "gpio",
+      "count": 25
+     },
+     {
+      "type": "pwm",
+      "count": 16
+     },
+     {
+      "type": "adc",
+      "count": 15
+     },
+     {
+      "type": "i2c",
+      "count": 2
+     },
+     {
+      "type": "spi",
+      "count": 2
+     },
+     {
+      "type": "uart",
+      "count": 3
+     },
+     {
+      "type": "usb",
+      "count": 1
+     }
+    ],
+    "interfaces_required": [],
+    "attributes": {
+     "mcu": "ESP32-D0WD-V3",
+     "clock_mhz": 240,
+     "flash_kb": 4096,
+     "wireless": true
+    }
+   }
+  },
+  {
+   "id": "hc-sr04",
+   "name": "HC-SR04 Ultrasonic Distance Sensor",
+   "manufacturer": "Generic",
+   "mpn": "HC-SR04",
+   "category": "sensor",
+   "price_usd": 4.0,
+   "url": "https://www.sparkfun.com/products/15569",
+   "description": "Ultrasonic distance sensor, 2-400 cm, 15 degree cone. 5V only. The ECHO pin outputs 5V, so a 3.3V controller (ESP32, Pico, Raspberry Pi) needs a voltage divider or level shifter on ECHO. Uses two GPIO pins (TRIG, ECHO).",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VCC",
+      "min_v": 4.5,
+      "max_v": 5.5,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "5V",
+    "logic_supply": null,
+    "current_typical_ma": 15.0,
+    "current_peak_ma": 15.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "gpio",
+      "count": 2
+     }
+    ],
+    "attributes": {
+     "measures": "distance",
+     "range_min_cm": 2,
+     "range_max_cm": 400,
+     "beam_angle_deg": 15
+    }
+   }
+  },
+  {
+   "id": "lipo-2s-2200-25c",
+   "name": "2S LiPo Battery 7.4V 2200mAh 25C",
+   "manufacturer": "Generic",
+   "mpn": "2S-2200-25C",
+   "category": "battery",
+   "price_usd": 20.0,
+   "url": "https://www.amazon.com/s?k=2S+LiPo+2200mAh+25C",
+   "description": "Two-cell lithium polymer pack, 7.4V nominal (8.4V full, about 6.4V empty). 2200mAh, 25C (55A continuous). XT60 connector. Needs a balance charger and a low-voltage cutoff. Must be regulated down for 5V electronics.",
+   "specs": {
+    "power_inputs": [],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": null,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "Pack",
+      "min_v": 6.4,
+      "max_v": 8.4,
+      "nominal_v": 7.4,
+      "max_current_ma": 55000.0,
+      "capacity_mah": 2200.0,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "chemistry": "LiPo",
+     "cells_series": 2,
+     "c_rating": 25,
+     "connector": "XT60",
+     "weight_g": 120
+    }
+   }
+  },
+  {
+   "id": "nema17-17hs4401",
+   "name": "NEMA 17 Stepper Motor 17HS4401 (1.7A, 40 N-cm)",
+   "manufacturer": "Generic",
+   "mpn": "17HS4401",
+   "category": "motor",
+   "price_usd": 14.0,
+   "url": "https://www.amazon.com/s?k=17HS4401+nema+17",
+   "description": "Bipolar 1.8 degree/step NEMA 17 stepper, 1.7A per phase, about 40 N-cm holding torque. Used in 3D printers and CNC. Needs a stepper driver with current limiting (A4988, DRV8825, TMC2209) and usually a 12V supply.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "Driver supply (via stepper driver)",
+      "min_v": 8.0,
+      "max_v": 24.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": 1700.0,
+    "current_peak_ma": 1700.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "stepper",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "step_angle_deg": 1.8,
+     "phase_current_ma": 1700,
+     "holding_torque_ncm": 40,
+     "weight_g": 280
+    }
+   }
+  },
+  {
+   "id": "pololu-a4988",
+   "name": "Pololu A4988 Stepper Motor Driver Carrier",
+   "manufacturer": "Pololu",
+   "mpn": "1182",
+   "category": "motor_driver",
+   "price_usd": 9.95,
+   "url": "https://www.pololu.com/product/1182",
+   "description": "Driver for one bipolar stepper motor with adjustable current limit and up to 1/16 microstepping. Motor supply 8-35V; about 1A per phase without a heatsink, up to 2A with good cooling. Controlled by STEP and DIR pins; 3.3V or 5V logic.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VMOT (motor supply)",
+      "min_v": 8.0,
+      "max_v": 35.0,
+      "optional": false
+     },
+     {
+      "name": "VDD (logic)",
+      "min_v": 3.0,
+      "max_v": 5.5,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 5.0,
+    "current_peak_ma": 8.0,
+    "power_outputs": [],
+    "interfaces_provided": [
+     {
+      "type": "stepper",
+      "count": 1
+     }
+    ],
+    "interfaces_required": [
+     {
+      "type": "gpio",
+      "count": 2
+     }
+    ],
+    "attributes": {
+     "max_current_per_phase_ma": 2000,
+     "max_current_no_heatsink_ma": 1000,
+     "microstepping": "1/16"
+    }
+   }
+  },
+  {
+   "id": "pololu-d24v22f5",
+   "name": "Pololu 5V 2.5A Step-Down Voltage Regulator D24V22F5",
+   "manufacturer": "Pololu",
+   "mpn": "2858",
+   "category": "regulator",
+   "price_usd": 10.95,
+   "url": "https://www.pololu.com/product/2858",
+   "description": "Small, efficient buck (step-down) regulator. Takes up to 36V in and puts out a fixed 5V at up to about 2.5A. Good for powering a microcontroller and sensors from a 2S or 3S battery.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 5.3,
+      "max_v": 36.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": 1.0,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "VOUT",
+      "min_v": 5.0,
+      "max_v": 5.0,
+      "nominal_v": null,
+      "max_current_ma": 2500.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "topology": "buck",
+     "efficiency_pct": 90
+    }
+   }
+  },
+  {
+   "id": "pololu-d36v50f5",
+   "name": "Pololu 5V 5.5A Step-Down Voltage Regulator D36V50F5",
+   "manufacturer": "Pololu",
+   "mpn": "4091",
+   "category": "regulator",
+   "price_usd": 24.95,
+   "url": "https://www.pololu.com/product/4091",
+   "description": "High-current buck regulator: up to 50V in, fixed 5V out at around 5.5A. Suited to powering many servos or a Raspberry Pi plus peripherals from a battery.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VIN",
+      "min_v": 5.5,
+      "max_v": 50.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": 2.0,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "VOUT",
+      "min_v": 5.0,
+      "max_v": 5.0,
+      "nominal_v": null,
+      "max_current_ma": 5500.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "topology": "buck",
+     "efficiency_pct": 90
+    }
+   }
+  },
+  {
+   "id": "raspberry-pi-pico",
+   "name": "Raspberry Pi Pico",
+   "manufacturer": "Raspberry Pi Ltd",
+   "mpn": "SC0915",
+   "category": "microcontroller",
+   "price_usd": 4.0,
+   "url": "https://www.raspberrypi.com/products/raspberry-pi-pico/",
+   "description": "RP2040 dual-core microcontroller board. 3.3V logic, 26 GPIO, 16 PWM channels, 3 ADC inputs, PIO for custom protocols. Very cheap, wide input voltage on VSYS.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VSYS pin",
+      "min_v": 1.8,
+      "max_v": 5.5,
+      "optional": false
+     },
+     {
+      "name": "USB (VBUS)",
+      "min_v": 4.75,
+      "max_v": 5.25,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": true,
+    "logic_level": "3.3V",
+    "logic_supply": null,
+    "current_typical_ma": 25.0,
+    "current_peak_ma": 100.0,
+    "power_outputs": [
+     {
+      "name": "3V3(OUT) pin",
+      "min_v": 3.3,
+      "max_v": 3.3,
+      "nominal_v": null,
+      "max_current_ma": 300.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [
+     {
+      "type": "gpio",
+      "count": 26
+     },
+     {
+      "type": "pwm",
+      "count": 16
+     },
+     {
+      "type": "adc",
+      "count": 3
+     },
+     {
+      "type": "i2c",
+      "count": 2
+     },
+     {
+      "type": "spi",
+      "count": 2
+     },
+     {
+      "type": "uart",
+      "count": 2
+     },
+     {
+      "type": "usb",
+      "count": 1
+     }
+    ],
+    "interfaces_required": [],
+    "attributes": {
+     "mcu": "RP2040",
+     "clock_mhz": 133,
+     "flash_kb": 2048,
+     "wireless": false
+    }
+   }
+  },
+  {
+   "id": "raspberry-pi-pico-w",
+   "name": "Raspberry Pi Pico W",
+   "manufacturer": "Raspberry Pi Ltd",
+   "mpn": "SC0918",
+   "category": "microcontroller",
+   "price_usd": 6.0,
+   "url": "https://www.raspberrypi.com/products/raspberry-pi-pico/",
+   "description": "Raspberry Pi Pico with 2.4 GHz Wi-Fi and Bluetooth (Infineon CYW43439). 3.3V logic, 26 GPIO, 16 PWM channels. Same footprint as the Pico.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "VSYS pin",
+      "min_v": 1.8,
+      "max_v": 5.5,
+      "optional": false
+     },
+     {
+      "name": "USB (VBUS)",
+      "min_v": 4.75,
+      "max_v": 5.25,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": true,
+    "logic_level": "3.3V",
+    "logic_supply": null,
+    "current_typical_ma": 45.0,
+    "current_peak_ma": 300.0,
+    "power_outputs": [
+     {
+      "name": "3V3(OUT) pin",
+      "min_v": 3.3,
+      "max_v": 3.3,
+      "nominal_v": null,
+      "max_current_ma": 300.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [
+     {
+      "type": "gpio",
+      "count": 26
+     },
+     {
+      "type": "pwm",
+      "count": 16
+     },
+     {
+      "type": "adc",
+      "count": 3
+     },
+     {
+      "type": "i2c",
+      "count": 2
+     },
+     {
+      "type": "spi",
+      "count": 2
+     },
+     {
+      "type": "uart",
+      "count": 2
+     },
+     {
+      "type": "usb",
+      "count": 1
+     }
+    ],
+    "interfaces_required": [],
+    "attributes": {
+     "mcu": "RP2040",
+     "clock_mhz": 133,
+     "flash_kb": 2048,
+     "wireless": true
+    }
+   }
+  },
+  {
+   "id": "sparkfun-logic-level-converter",
+   "name": "SparkFun Logic Level Converter - Bi-Directional",
+   "manufacturer": "SparkFun",
+   "mpn": "BOB-12009",
+   "category": "level_shifter",
+   "price_usd": 3.95,
+   "url": "https://www.sparkfun.com/products/12009",
+   "description": "Four bidirectional channels that safely translate between 3.3V and 5V signals (e.g. a 5V sensor's output into a 3.3V ESP32 or Raspberry Pi pin). Fine for I2C and slow digital signals.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "LV (low side reference)",
+      "min_v": 1.8,
+      "max_v": 5.0,
+      "optional": false
+     },
+     {
+      "name": "HV (high side reference)",
+      "min_v": 3.3,
+      "max_v": 5.5,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 0.1,
+    "current_peak_ma": 1.0,
+    "power_outputs": [],
+    "interfaces_provided": [
+     {
+      "type": "level_shift",
+      "count": 4
+     }
+    ],
+    "interfaces_required": [],
+    "attributes": {}
+   }
+  },
+  {
+   "id": "towerpro-mg90s",
+   "name": "TowerPro MG90S Metal Gear Micro Servo",
+   "manufacturer": "TowerPro",
+   "mpn": "MG90S",
+   "category": "servo",
+   "price_usd": 5.0,
+   "url": "https://www.towerpro.com.tw/product/mg90s-3/",
+   "description": "Metal-gear micro servo, same size as the SG90 but sturdier. About 2.0 kg-cm torque at 4.8V. A common choice for small quadruped and hexapod legs.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "V+",
+      "min_v": 4.8,
+      "max_v": 6.0,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 200.0,
+    "current_peak_ma": 700.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "pwm",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "torque_kg_cm": 2.0,
+     "weight_g": 13.4,
+     "gears": "metal",
+     "rotation_deg": 180,
+     "stall_current_ma": 700
+    }
+   }
+  },
+  {
+   "id": "towerpro-mg996r",
+   "name": "TowerPro MG996R High-Torque Servo",
+   "manufacturer": "TowerPro",
+   "mpn": "MG996R",
+   "category": "servo",
+   "price_usd": 10.0,
+   "url": "https://www.towerpro.com.tw/product/mg995-robot-servo-180-rotation/",
+   "description": "Standard-size metal-gear servo with about 9.4 kg-cm torque at 4.8V (11 kg-cm at 6V). Stall current up to 2.5A, so several of them need a beefy power supply.",
+   "specs": {
+    "power_inputs": [
+     {
+      "name": "V+",
+      "min_v": 4.8,
+      "max_v": 7.2,
+      "optional": false
+     }
+    ],
+    "power_inputs_any_of": false,
+    "logic_level": "3.3V/5V",
+    "logic_supply": null,
+    "current_typical_ma": 500.0,
+    "current_peak_ma": 2500.0,
+    "power_outputs": [],
+    "interfaces_provided": [],
+    "interfaces_required": [
+     {
+      "type": "pwm",
+      "count": 1
+     }
+    ],
+    "attributes": {
+     "torque_kg_cm": 9.4,
+     "weight_g": 55,
+     "gears": "metal",
+     "rotation_deg": 180,
+     "stall_current_ma": 2500
+    }
+   }
+  },
+  {
+   "id": "usb-c-5v-3a-psu",
+   "name": "USB-C Wall Power Supply 5.1V 3A",
+   "manufacturer": "Generic",
+   "mpn": "USB-C-5V3A",
+   "category": "power_supply",
+   "price_usd": 9.0,
+   "url": "https://www.amazon.com/s?k=usb-c+power+supply+5.1V+3A",
+   "description": "Wall adapter with a USB-C plug, 5.1V at up to 3A. Powers a Raspberry Pi, a microcontroller board over USB, or a 5V rail via a USB-C breakout. A Raspberry Pi 5 runs on it but limits USB peripheral current (the official supply is 5A).",
+   "specs": {
+    "power_inputs": [],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": null,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "USB-C 5V",
+      "min_v": 5.0,
+      "max_v": 5.25,
+      "nominal_v": 5.1,
+      "max_current_ma": 3000.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "connector": "USB-C"
+    }
+   }
+  },
+  {
+   "id": "wall-adapter-12v-2a",
+   "name": "12V 2A DC Wall Adapter (5.5x2.1mm barrel)",
+   "manufacturer": "Generic",
+   "mpn": "12V2A-5521",
+   "category": "power_supply",
+   "price_usd": 9.0,
+   "url": "https://www.amazon.com/s?k=12V+2A+power+adapter+5.5x2.1mm",
+   "description": "Regulated 12V wall adapter with a center-positive 5.5x2.1mm barrel plug, up to 2A. Fits an Arduino barrel jack (7-12V) and can feed motor drivers, stepper drivers, or a buck regulator for 5V. Use a barrel-jack-to-terminal adapter for screw terminals.",
+   "specs": {
+    "power_inputs": [],
+    "power_inputs_any_of": false,
+    "logic_level": "n/a",
+    "logic_supply": null,
+    "current_typical_ma": null,
+    "current_peak_ma": null,
+    "power_outputs": [
+     {
+      "name": "Barrel 12V",
+      "min_v": 11.5,
+      "max_v": 12.5,
+      "nominal_v": 12.0,
+      "max_current_ma": 2000.0,
+      "capacity_mah": null,
+      "fed_by": null,
+      "current_estimated": false
+     }
+    ],
+    "interfaces_provided": [],
+    "interfaces_required": [],
+    "attributes": {
+     "connector": "5.5x2.1mm barrel"
+    }
+   }
+  }
+ ]
+}

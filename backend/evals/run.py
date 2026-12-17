@@ -30,16 +30,11 @@ from app.agent import AgentError, LLMClient, run_design
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult
+from app.pricing import PRICES, cost_usd
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
-from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
+from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
 from evals.traces import Rejection, rejection_summary
-
-# USD per million tokens (input, output), first-party API. Live runs refuse a model
-# that isn't listed, since the spend guard can't work without a price.
-PRICES: dict[str, tuple[float, float]] = {
-    "claude-haiku-5-5": (0.10, 0.50),
-}
 
 RESULTS_DIR = EVALS_DIR / "results"
 HISTORY_PATH = EVALS_DIR / "history.jsonl"

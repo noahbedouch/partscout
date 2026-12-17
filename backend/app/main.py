@@ -4,12 +4,13 @@ import logging
 from typing import Annotated
 
 import anthropic
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import agent
 from app.catalog import Catalog
 from app.config import settings
+from app.demo import DemoLimit, SpendGuard
 from app.models import Category, DesignRequest, DesignResult, Part
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -34,6 +35,32 @@ def get_catalog() -> Catalog:
 
 
 CatalogDep = Annotated[Catalog, Depends(get_catalog)]
+
+
+def make_guard() -> SpendGuard | None:
+    if not settings.demo_limited:
+        return None
+    return SpendGuard(
+        model=settings.anthropic_model,
+        daily_cap_usd=settings.demo_daily_cap_usd,
+        total_cap_usd=settings.demo_total_cap_usd,
+        run_cap_usd=settings.demo_run_cap_usd,
+        runs_per_hour=settings.demo_runs_per_hour,
+        max_concurrent=settings.demo_max_concurrent,
+    )
+
+
+# Built at import, so a misconfigured deploy (e.g. a model with no price) fails to start.
+guard = make_guard()
+
+
+def visitor_of(request: Request) -> str:
+    # Behind the host's proxy the client is the first X-Forwarded-For entry. It can be
+    # spoofed, so the per-visitor limit is a courtesy; the spend caps are the real bound.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 @app.get("/health")
@@ -61,9 +88,31 @@ def get_part(part_id: str, catalog: CatalogDep) -> Part:
 
 
 @app.post("/designs")
-def create_design(request: DesignRequest, catalog: CatalogDep) -> DesignResult:
+def create_design(request: DesignRequest, catalog: CatalogDep, http: Request) -> DesignResult:
+    if guard is None:
+        return _run(request, catalog)
     try:
-        return agent.run_design(request, catalog)
+        guard.admit(visitor_of(http))
+    except DemoLimit as exc:
+        raise HTTPException(status_code=exc.status, detail=f"Not started: {exc}") from exc
+    try:
+        client = guard.meter(agent.default_client())
+    except anthropic.AnthropicError as exc:
+        guard.settle(0.0)
+        raise HTTPException(status_code=503, detail=f"LLM client error: {exc}") from exc
+    try:
+        return _run(request, catalog, client)
+    finally:
+        guard.settle(client.spent_usd)
+
+
+def _run(
+    request: DesignRequest, catalog: Catalog, client: agent.LLMClient | None = None
+) -> DesignResult:
+    try:
+        return agent.run_design(request, catalog, client=client)
+    except DemoLimit as exc:
+        raise HTTPException(status_code=exc.status, detail=f"Stopped: {exc}") from exc
     except agent.AgentError as exc:
         raise HTTPException(status_code=422, detail=f"Couldn't design this: {exc}") from exc
     except anthropic.AuthenticationError as exc:

@@ -108,11 +108,29 @@ Details: [`evals/README.md`](evals/README.md).
 
 ## Status
 
-Working end to end locally: type a project in the UI, get a verified parts list or an
+Working end to end: type a project in the UI, get a verified parts list or an
 explanation of why it can't be built. The catalog is 42 hand-entered parts with
 structured specs. Not done yet: catalog search on Postgres + pgvector (the database
-runs in Docker but the app reads the JSON catalog), and a hosted deployment (`infra/`
-is a placeholder).
+runs in Docker but the app reads the JSON catalog).
+
+## Deployment
+
+The frontend is a static site on Netlify (`netlify.toml`); the API runs on Render's
+free plan (`render.yaml`), which sleeps when idle and wakes on the first request. The
+page calls the API directly at `VITE_API_URL`.
+
+Live designs spend real API credits, so the public demo is limited (`app/demo.py`):
+
+- The page offers saved examples, real answers from an eval run bundled into the
+  frontend (`python -m evals.examples <run>` rebuilds them). They cost nothing and show
+  even while the API is waking up.
+- Live designs are capped at $0.25 of estimated spend per day, $2 in total, 5 per
+  visitor per hour, and 2 at a time. Each model call is metered, and a single design
+  stops at $0.03 (about 10x a typical one). A design starts only if the spend so far,
+  plus that ceiling for every design already running, stays under the caps.
+- These limits live in memory and reset when the free service restarts, so the
+  dependable total stop is a spend limit on the API key's workspace in the Anthropic
+  Console.
 
 ## Repo layout
 

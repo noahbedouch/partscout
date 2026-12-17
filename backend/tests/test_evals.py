@@ -11,10 +11,11 @@ import pytest
 
 from app.catalog import Catalog
 from app.models import Design, Infeasibility, PartQuantity
+from app.pricing import cost_usd
 from app.tools import REPORT_INFEASIBLE, SUBMIT_DESIGN
 from evals import run as run_module
 from evals.cases import Case, load_cases, load_reference
-from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
+from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
 from evals.replay import replay_run
 from evals.run import main, run_suite, select_cases, summarize, wilson_interval

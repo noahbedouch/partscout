@@ -16,7 +16,22 @@ class Settings(BaseSettings):
     agent_max_iterations: int = 10
 
     catalog_path: Path = REPO_ROOT / "catalog" / "seed_parts.json"
+    # A JSON list in the environment, e.g. CORS_ORIGINS='["https://x.netlify.app"]'.
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    # Public demo spend limits (app.demo). Unset means unlimited, as in local development.
+    demo_daily_cap_usd: float | None = None
+    demo_total_cap_usd: float | None = None
+    demo_runs_per_hour: int | None = None  # per visitor
+    demo_run_cap_usd: float = 0.03  # one design's ceiling, about 10x a typical run
+    demo_max_concurrent: int = 2
+
+    @property
+    def demo_limited(self) -> bool:
+        return any(
+            v is not None
+            for v in (self.demo_daily_cap_usd, self.demo_total_cap_usd, self.demo_runs_per_hour)
+        )
 
 
 settings = Settings()

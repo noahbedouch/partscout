@@ -1,0 +1,10 @@
+# Netlify builds and serves the frontend. The API runs on Render (render.yaml); the
+# page calls it directly at VITE_API_URL (set in the Netlify UI to the Render URL),
+# since Netlify's proxy would cut off designs that take longer than ~26 seconds.
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"

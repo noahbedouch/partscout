@@ -218,4 +218,25 @@ describe('App', () => {
       expect(screen.getByText(/API key is missing/)).toBeInTheDocument()
     })
   })
+
+  it('opens a saved example without calling the design API', async () => {
+    const calls: string[] = []
+    mockFetch((url) => {
+      calls.push(url)
+      return json([])
+    })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '4-servo robot arm' }))
+
+    expect(screen.getByText('Parts list')).toBeInTheDocument()
+    expect(screen.getByText(/Saved result for this prompt/)).toBeInTheDocument()
+    // Part names come from the bundled example parts, even with an empty catalog.
+    expect(screen.getAllByText('TowerPro MG996R High-Torque Servo').length).toBeGreaterThan(0)
+    const box = screen.getByLabelText<HTMLTextAreaElement>('What are you building?')
+    expect(box.value).toContain('MG996R')
+    await user.click(screen.getByRole('button', { name: 'Missing part' }))
+    expect(screen.getByText("Can't build this from the catalog")).toBeInTheDocument()
+    expect(calls.some((u) => u.endsWith('/designs'))).toBe(false)
+  })
 })

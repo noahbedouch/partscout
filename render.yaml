@@ -1,0 +1,30 @@
+# Render Blueprint for the API (free plan). The frontend is on Netlify (netlify.toml).
+# The free plan sleeps after ~15 minutes idle and takes up to a minute to wake.
+services:
+  - type: web
+    name: partscout-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install uv && uv sync --locked --no-dev
+    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # A key from a Console workspace with a spend limit: the dependable total stop.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-haiku-5-5
+      # The Netlify site's URL as a JSON list, e.g. ["https://partscout.netlify.app"].
+      - key: CORS_ORIGINS
+        sync: false
+      # Demo spend limits (app/demo.py). In memory, so they reset if the service restarts.
+      - key: DEMO_DAILY_CAP_USD
+        value: "0.25"
+      - key: DEMO_TOTAL_CAP_USD
+        value: "2"
+      - key: DEMO_RUNS_PER_HOUR
+        value: "5"

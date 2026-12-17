@@ -122,6 +122,30 @@ button.link {
   font-weight: 500;
 }
 
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.examples .stats {
+  margin: 0;
+}
+
+button.chip {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  padding: 4px 12px;
+  font-weight: 500;
+}
+
+button.chip.active {
+  border-color: var(--accent);
+}
+
 select {
   font: inherit;
   color: inherit;
