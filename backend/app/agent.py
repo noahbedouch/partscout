@@ -20,7 +20,7 @@ import anthropic
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult, RunStats
-from app.tools import FINAL_TOOLS, TOOLS, execute_tool
+from app.tools import CHECK_POWER, FINAL_TOOLS, TOOLS, execute_tool
 from app.verify import infer_budget
 
 log = logging.getLogger(__name__)
@@ -51,10 +51,14 @@ connecting servos or motors to any one output (a servo rail, a regulator unit, a
 a wall supply), add up the peak (stall) currents of everything on it and compare the total \
 with that output's max_current_ma; if it's over, spread the loads across more units, \
 boards, or supplies.
-4. Respect the budget if one is given; it covers the catalog parts on the BOM. Prefer \
+4. Call check_power with your draft's parts, power_connections, output_settings, and \
+the driver -> motor signal_connections (motor current is counted through them). It runs \
+the verifier's power checks and lists each supply output's peak load against its limit. \
+Fix every error it reports and check again before you submit.
+5. Respect the budget if one is given; it covers the catalog parts on the BOM. Prefer \
 cheaper parts when they meet the need. Don't state a total build cost in the notes: \
 items bought elsewhere aren't priced.
-5. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
+6. Call submit_design with subsystems, BOM lines, power_connections, signal_connections, \
 output_settings, and notes. Use the exact power input/output names from the catalog. Every \
 adjustable regulator output that feeds something needs an entry in output_settings; that \
 voltage is what gets checked and shown to the builder, so don't put voltage-setting \
@@ -185,6 +189,7 @@ def run_design(
         turn_rejections: set[str] = set()
         for block in tool_uses:
             stats.tool_calls += 1
+            stats.power_checks += block.name == CHECK_POWER
             outcome = execute_tool(
                 block.name, block.input, catalog, project=request.prompt, budget_usd=budget
             )

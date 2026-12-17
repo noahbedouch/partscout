@@ -804,7 +804,9 @@ class PowerChecker:
                 )
 
 
-def check_power(ctx: Context) -> None:
+def check_power(ctx: Context) -> PowerChecker:
+    """Runs every power check, adding findings to ctx.issues. Returns the checker, whose
+    resolved wiring the check_power tool reads to report each supply's load."""
     checker = PowerChecker(ctx)
     checker.resolve_edges()
     checker.resolve_settings()
@@ -816,6 +818,7 @@ def check_power(ctx: Context) -> None:
     checker.check_current()
     checker.check_battery_runtime()
     checker.check_drivers()
+    return checker
 
 
 def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
@@ -827,6 +830,14 @@ def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
     checker.resolve_edges()
     checker.resolve_settings()
     checker.check_voltages()
+    return supply_steps(checker)
+
+
+def supply_steps(checker: PowerChecker) -> list[PowerStep]:
+    """One step per supply unit in the checker's resolved wiring: what it feeds and its
+    peak load against its limit. Works on unfinished wiring too (the check_power tool):
+    an adjustable output with no setting is labelled as such."""
+    ctx = checker.ctx
     groups: dict[tuple[str, str, int], list[Edge]] = {}
     for e in checker.edges:
         groups.setdefault(e.key, []).append(e)
@@ -834,7 +845,8 @@ def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
     for key, edges in groups.items():
         source, out, unit = edges[0].source, edges[0].output, key[2]
         if checker.adjustable(source, out):
-            voltage = f"{checker.set_voltage[key]:g}V (set)"
+            setting = checker.settings.get(key)
+            voltage = f"{setting:g}V (set)" if setting is not None else "not set"
         else:
             low, high, _ = checker.out_range(source, out, unit)
             voltage = fmt_v(low, high)

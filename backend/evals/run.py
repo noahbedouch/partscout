@@ -122,6 +122,7 @@ def run_case(
         "model": model,
         "iterations": recorder.calls,
         "tool_calls": result.stats.tool_calls if result else None,
+        "power_checks": result.stats.power_checks if result else None,
         "rejected_submissions": len(rejected),
         # Passed on its first final answer, with no verifier rejection to recover from.
         "first_try": bool(g.passed and not rejected),

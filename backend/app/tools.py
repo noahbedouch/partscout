@@ -1,8 +1,11 @@
 """Tool definitions exposed to the LLM, and the code that runs them.
 
-Four tools:
+Five tools:
   - search_parts      -> Catalog.search, returns compact part summaries
   - get_part          -> Catalog.get, returns one part's full specs
+  - check_power       -> a dry run of the verifier's power checks on a draft: errors,
+                         warnings, and each supply's peak load against its limit. Not
+                         an answer; it only informs the next step.
   - submit_design     -> the agent's final answer: structure checked here, then the
                          verifier (app.verify) checks the engineering
   - report_infeasible -> the other final answer: the catalog can't meet the request.
@@ -30,13 +33,17 @@ from app.models import (
     Part,
     PartQuantity,
     PowerConnection,
+    PowerStep,
     SignalConnection,
     Subsystem,
 )
 from app.verify import power_steps, verify_design
+from app.verify.context import DRIVEN_INTERFACES, Context, fmt_ma, is_driven, provided, required
+from app.verify.power import check_power, supply_steps
 
 SEARCH_PARTS = "search_parts"
 GET_PART = "get_part"
+CHECK_POWER = "check_power"
 SUBMIT_DESIGN = "submit_design"
 REPORT_INFEASIBLE = "report_infeasible"
 FINAL_TOOLS = {SUBMIT_DESIGN, REPORT_INFEASIBLE}
@@ -309,6 +316,47 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+# check_power takes the same power_connections and output_settings as submit_design.
+_SUBMIT_PROPS = next(t for t in TOOLS if t["name"] == SUBMIT_DESIGN)["input_schema"]["properties"]
+TOOLS.insert(
+    2,
+    {
+        "name": CHECK_POWER,
+        "description": (
+            "Dry-run the verifier's power checks on a draft before submitting: voltages, "
+            "every part powered, and current. Returns any power errors and warnings, plus "
+            "each supply output's peak load against its limit. It finishes nothing and "
+            "doesn't count as a submission; submit_design still checks everything. Send the "
+            "parts with quantities, power_connections, output_settings, and the motor "
+            "driver -> motor signal_connections (dc_motor, stepper), in the same format as "
+            "submit_design: motor current is counted through those links."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "bom_lines": {
+                    "type": "array",
+                    "description": "The draft's parts, one line per distinct part.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "part_id": {"type": "string"},
+                            "quantity": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["part_id", "quantity"],
+                        "additionalProperties": False,
+                    },
+                },
+                "power_connections": _SUBMIT_PROPS["power_connections"],
+                "output_settings": _SUBMIT_PROPS["output_settings"],
+                "signal_connections": _SUBMIT_PROPS["signal_connections"],
+            },
+            "required": ["bom_lines", "power_connections"],
+            "additionalProperties": False,
+        },
+    },
+)
+
 
 @dataclass
 class ToolOutcome:
@@ -380,6 +428,18 @@ class _SubmitInput(_FinalInput):
     signal_connections: list[SignalConnection] = []
     output_settings: list[OutputSetting] = []
     notes: list[str] = []
+
+
+class _DraftLine(BaseModel):
+    part_id: str
+    quantity: int = Field(ge=1)
+
+
+class _CheckPowerInput(_FinalInput):
+    bom_lines: list[_DraftLine] = Field(min_length=1)
+    power_connections: list[PowerConnection] = []
+    output_settings: list[OutputSetting] = []
+    signal_connections: list[SignalConnection] = []
 
 
 class _InfeasibleInput(_FinalInput):
@@ -527,6 +587,87 @@ def _submit(
     )
 
 
+def _check_power(raw: dict[str, Any], catalog: Catalog, project: str) -> ToolOutcome:
+    args = _CheckPowerInput.model_validate(raw)
+    unknown = [ln.part_id for ln in args.bom_lines if catalog.get(ln.part_id) is None]
+    if unknown:
+        return ToolOutcome(
+            f"Not in the catalog: {', '.join(unknown)}. Use ids from search_parts.",
+            is_error=True,
+        )
+    draft = Design(
+        project=project,
+        subsystems=[Subsystem(name="draft", purpose="power check")],
+        bom_lines=[
+            BOMLine(part_id=ln.part_id, quantity=ln.quantity, subsystem="draft", reason="")
+            for ln in args.bom_lines
+        ],
+        power_connections=args.power_connections,
+        signal_connections=args.signal_connections,
+        output_settings=args.output_settings,
+        total_cost_usd=0,
+    )
+    ctx = Context.build(draft, catalog)
+    checker = check_power(ctx)
+    # Motor current and motor voltage are checked through driver -> motor links. A motor
+    # without one would silently count as drawing nothing, so say so as an error (the
+    # signal checks in submit_design reject it too). Only a link from a part that provides
+    # the interface the motor needs counts: current is added through drivers only.
+    for part in ctx.parts.values():
+        if not is_driven(part):
+            continue
+        linked = sum(
+            s.quantity or ctx.qty[part.id]
+            for s in args.signal_connections
+            if s.consumer == part.id
+            and s.interface in DRIVEN_INTERFACES
+            and s.provider in ctx.parts
+            and provided(ctx.parts[s.provider], s.interface) > 0
+            and required(part, s.interface) > 0
+        )
+        if linked < ctx.qty[part.id]:
+            ctx.error(
+                "motor_link",
+                f"{ctx.qty[part.id] - linked} of {ctx.qty[part.id]} {part.id} have no driver "
+                "link, so their current and voltage aren't checked; add the driver -> motor "
+                "signal_connection (dc_motor or stepper) from the driver that runs them",
+            )
+    # One line per distinct finding, as verify_design does.
+    unique = {(i.check, i.severity, i.message): i for i in ctx.issues}.values()
+    errors = [i for i in unique if i.severity == "error"]
+    warnings = [i for i in unique if i.severity == "warning"]
+    lines = [
+        f"Power check: {len(errors)} error{'s' if len(errors) != 1 else ''}. This is a dry "
+        "run; nothing is submitted."
+    ]
+    if errors:
+        lines += ["Errors (submit_design would reject these):"]
+        lines += [f"- [{i.check}] {i.message}" for i in errors]
+    if warnings:
+        lines += ["Warnings:"] + [f"- {i.message}" for i in warnings]
+    steps = supply_steps(checker)
+    if steps:
+        lines += ["Supplies (peak load / limit):"] + [supply_line(st) for st in steps]
+    return ToolOutcome("\n".join(lines))
+
+
+def supply_line(st: PowerStep) -> str:
+    """One supply unit in check_power's load table."""
+    unit = f" #{st.source_unit}" if st.source_unit is not None else ""
+    loads = ", ".join(
+        f"{ld.quantity}x {ld.part_id} '{ld.input}'"
+        if ld.quantity > 1
+        else f"{ld.part_id} '{ld.input}'"
+        for ld in st.loads
+    )
+    share = f" ({st.peak_ma / st.max_ma:.0%})" if st.max_ma else ""
+    estimate = ", estimated limit" if st.max_estimated else ""
+    return (
+        f"- {st.source}{unit} '{st.source_output}' at {st.voltage}: "
+        f"{fmt_ma(st.peak_ma)} / {fmt_ma(st.max_ma)}{share}{estimate} -> {loads}"
+    )
+
+
 def _report_infeasible(
     raw: dict[str, Any], catalog: Catalog, budget_usd: float | None
 ) -> ToolOutcome:
@@ -600,6 +741,8 @@ def execute_tool(
             return _search(tool_input, catalog)
         if name == GET_PART:
             return _get_part(tool_input, catalog)
+        if name == CHECK_POWER:
+            return _check_power(tool_input, catalog, project)
         if name == SUBMIT_DESIGN:
             return _submit(tool_input, catalog, project, budget_usd)
         if name == REPORT_INFEASIBLE:

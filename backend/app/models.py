@@ -263,6 +263,7 @@ class RunStats(BaseModel):
     cache_write_tokens: int
     rejected_submissions: int  # final answers (designs or infeasibility reports) sent back
     verification_rounds: int  # times the verifier ran
+    power_checks: int = 0  # check_power dry runs (not submissions)
 
 
 class PartQuantity(BaseModel):

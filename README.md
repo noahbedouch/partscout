@@ -36,7 +36,8 @@ flowchart LR
     API --> Agent[Agent loop]
     Agent <-->|tool use| Claude[Claude]
     Agent -->|search_parts / get_part| Catalog[(Catalog)]
-    Agent -->|submit_design| Verifier{Verifier}
+    Agent -->|check_power: dry run| Verifier{Verifier}
+    Agent -->|submit_design| Verifier
     Verifier -->|errors| Agent
     Verifier -->|passes| Result[Verified design + generated power wiring]
     Agent -->|report_infeasible| Report[Why it can't be built]
@@ -45,7 +46,10 @@ flowchart LR
 - **Agent** (`backend/app/agent.py`, `tools.py`): a tool-use loop. The model searches
   the catalog, then submits a design: BOM lines, power connections (which output feeds
   which input, and which unit of a supply when there are several), signal
-  connections, and settings for adjustable regulators. If the request can't be met
+  connections, and settings for adjustable regulators. Before submitting it can call
+  `check_power`, a dry run of the verifier's power checks on a draft that also shows
+  each supply's peak load against its limit, so it can size supplies before a rejection
+  instead of after one. If the request can't be met
   (over budget, a part the catalog doesn't carry), it calls `report_infeasible`, which
   is also checked: a budget claim must list parts whose catalog prices exceed the
   budget, and a missing-part claim is rejected if a catalog search finds the part.

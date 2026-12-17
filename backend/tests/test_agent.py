@@ -4,10 +4,10 @@ from app.agent import NUDGE, AgentError, run_design
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest
-from app.tools import REPORT_INFEASIBLE, SEARCH_PARTS, SUBMIT_DESIGN
+from app.tools import CHECK_POWER, REPORT_INFEASIBLE, SEARCH_PARTS, SUBMIT_DESIGN
 from tests.designs import quadruped
 from tests.fakes import FakeClient, FakeResponse, text, tool_call
-from tests.test_tools import valid_submission
+from tests.test_tools import draft, valid_submission
 
 REQUEST = DesignRequest(prompt="a small robot car that drives around", budget_usd=50)
 QUAD_REQUEST = DesignRequest(prompt="a quadruped robot that walks, under $250")
@@ -236,3 +236,22 @@ def test_design_wins_over_an_infeasibility_report_in_the_same_turn(catalog: Cata
     # the robot car fits it.
     result = run_design(REQUEST, catalog, client=client)
     assert result.design is not None and result.infeasible is None
+
+
+def test_power_check_is_counted_but_not_a_submission(catalog: Catalog) -> None:
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(CHECK_POWER, draft(quadruped(regulators=1)))]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_2")]),
+        ]
+    )
+    result = run_design(QUAD_REQUEST, catalog, client)
+
+    assert result.design is not None
+    assert result.stats.power_checks == 1
+    assert result.stats.rejected_submissions == 0
+    assert result.stats.verification_rounds == 1
+    # The dry run's findings went back as an ordinary result, not an error.
+    check = client.messages.calls[1]["messages"][-1]["content"][0]
+    assert not check["is_error"]
+    assert "[power_current]" in check["content"]

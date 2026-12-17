@@ -1,14 +1,19 @@
 import json
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 from app.catalog import Catalog
 from app.tools import (
+    CHECK_POWER,
     GET_PART,
     REPORT_INFEASIBLE,
     SEARCH_PARTS,
     SUBMIT_DESIGN,
     TOOLS,
     execute_tool,
+    supply_line,
 )
 from tests.designs import quadruped, robot_car
 
@@ -25,7 +30,7 @@ def valid_submission() -> dict[str, Any]:
 
 def test_tool_definitions_are_well_formed() -> None:
     names = [t["name"] for t in TOOLS]
-    assert names == [SEARCH_PARTS, GET_PART, SUBMIT_DESIGN, REPORT_INFEASIBLE]
+    assert names == [SEARCH_PARTS, GET_PART, CHECK_POWER, SUBMIT_DESIGN, REPORT_INFEASIBLE]
     for tool in TOOLS:
         assert tool["description"]
         assert tool["input_schema"]["type"] == "object"
@@ -230,3 +235,134 @@ def test_infeasible_report_accepts_lists_sent_as_json_strings(catalog: Catalog) 
     out = infeasible(report, catalog)
     assert not out.is_error
     assert out.infeasible.minimum_cost_usd == 120.0
+
+
+def draft(submission: dict[str, Any]) -> dict[str, Any]:
+    """The check_power input for a submission: parts, power wiring, and settings."""
+    return {
+        "bom_lines": [
+            {"part_id": ln["part_id"], "quantity": ln["quantity"]} for ln in submission["bom_lines"]
+        ],
+        "power_connections": submission["power_connections"],
+        "output_settings": submission.get("output_settings", []),
+        "signal_connections": submission.get("signal_connections", []),
+    }
+
+
+def test_check_power_reports_overload_and_supply_loads(catalog: Catalog) -> None:
+    out = run(CHECK_POWER, draft(quadruped(regulators=1)), catalog)
+    # A dry run: the tool worked, so it's not an error, and nothing is final.
+    assert not out.is_error and out.design is None and not out.verified
+    assert "Power check: 1 error" in out.content
+    assert "[power_current]" in out.content
+    # The same overload submit_design rejects, with the load table to fix it from.
+    assert "pololu-d36v50f5 'VOUT' at 5V: 8.55A / 5.50A (155%)" in out.content
+    assert "12x towerpro-mg90s 'V+'" in out.content
+
+
+def test_check_power_on_good_wiring_has_no_errors(catalog: Catalog) -> None:
+    out = run(CHECK_POWER, draft(quadruped(regulators=2)), catalog)
+    assert "Power check: 0 errors" in out.content
+    assert "Errors" not in out.content
+    assert "pololu-d36v50f5 #1 'VOUT'" in out.content
+    assert "pololu-d36v50f5 #2 'VOUT'" in out.content
+
+
+def test_check_power_matches_the_verifier(catalog: Catalog) -> None:
+    """Every power error submit_design reports, the dry run reports too."""
+    sub = quadruped(regulators=2, assign_units=False)
+    submitted = run(SUBMIT_DESIGN, sub, catalog).content
+    checked = run(CHECK_POWER, draft(sub), catalog).content
+    power_errors = [
+        ln for ln in submitted.splitlines() if ln.startswith(("- [power", "- [voltage"))
+    ]
+    assert power_errors
+    for ln in power_errors:
+        assert ln in checked
+
+
+def test_check_power_rejects_unknown_parts(catalog: Catalog) -> None:
+    sub = draft(robot_car())
+    sub["bom_lines"].append({"part_id": "flux-capacitor", "quantity": 1})
+    out = run(CHECK_POWER, sub, catalog)
+    assert out.is_error and "flux-capacitor" in out.content
+
+
+def test_check_power_flags_unset_adjustable_output(catalog: Catalog) -> None:
+    sub = draft(robot_car())
+    sub["bom_lines"] += [{"part_id": "lm2596-buck-module", "quantity": 1}]
+    sub["power_connections"] = [
+        c for c in sub["power_connections"] if c["load"] != "raspberry-pi-pico"
+    ] + [
+        {
+            "source": "samsung-18650-25r",
+            "source_output": "Cell",
+            "load": "lm2596-buck-module",
+            "load_input": "IN+",
+        },
+        {
+            "source": "lm2596-buck-module",
+            "source_output": "OUT+ (adjustable)",
+            "load": "raspberry-pi-pico",
+            "load_input": "VSYS pin",
+        },
+    ]
+    out = run(CHECK_POWER, sub, catalog)
+    assert "[output_setting]" in out.content
+    assert "lm2596-buck-module 'OUT+ (adjustable)' at not set" in out.content
+
+
+REFERENCES = Path(__file__).resolve().parents[2] / "evals" / "references"
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(p for p in REFERENCES.glob("*.json") if not p.name.endswith(".infeasible.json")),
+    ids=lambda p: p.stem,
+)
+def test_check_power_agrees_with_submit_on_reference_designs(path: Path, catalog: Catalog) -> None:
+    """Every eval reference design passes submit_design. The dry run must find no power
+    errors in it and report exactly the supply loads the accepted design's wiring
+    instructions show (motors included)."""
+    reference = json.loads(path.read_text(encoding="utf-8"))
+    accepted = run(SUBMIT_DESIGN, reference, catalog)
+    assert accepted.design is not None, accepted.content
+    checked = run(CHECK_POWER, draft(reference), catalog).content
+    assert "Power check: 0 errors" in checked
+    for step in accepted.design.power_steps:
+        assert supply_line(step) in checked
+
+
+def test_check_power_counts_motor_current(catalog: Catalog) -> None:
+    out = run(CHECK_POWER, draft(robot_car()), catalog)
+    # Two stalled TT motors through the DRV8833, plus the Pico, on the one cell.
+    assert "- samsung-18650-25r 'Cell' at 2.5-4.2V: 2.10A / 20.00A" in out.content
+
+
+def test_check_power_flags_motors_without_a_driver_link(catalog: Catalog) -> None:
+    sub = draft(robot_car())
+    sub["signal_connections"] = []
+    out = run(CHECK_POWER, sub, catalog)
+    assert "Power check: 1 error" in out.content
+    assert "[motor_link] 2 of 2 adafruit-tt-motor-200rpm have no driver link" in out.content
+
+
+def test_check_power_ignores_motor_links_from_non_drivers(catalog: Catalog) -> None:
+    """A dc_motor link from the battery adds no motor current, so it isn't coverage."""
+    sub = draft(robot_car())
+    for s in sub["signal_connections"]:
+        if s["interface"] == "dc_motor":
+            s["provider"] = "samsung-18650-25r"
+    out = run(CHECK_POWER, sub, catalog)
+    assert "[motor_link] 2 of 2 adafruit-tt-motor-200rpm have no driver link" in out.content
+
+
+def test_check_power_catches_motor_overvoltage(catalog: Catalog) -> None:
+    """A 2S pack on the DRV8833's motor supply puts up to 8.4V on 3-6V TT motors."""
+    sub = draft(robot_car())
+    sub["bom_lines"].append({"part_id": "lipo-2s-2200-25c", "quantity": 1})
+    for c in sub["power_connections"]:
+        if c["load"] == "adafruit-drv8833":
+            c["source"], c["source_output"] = "lipo-2s-2200-25c", "Pack"
+    out = run(CHECK_POWER, sub, catalog)
+    assert "[motor_voltage] voltage too high: adafruit-tt-motor-200rpm" in out.content

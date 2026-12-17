@@ -27,6 +27,9 @@ function StatsLine({ stats }: { stats: RunStats }) {
   return (
     <p className="stats">
       {stats.model} · {stats.iterations} model calls · {stats.tool_calls} tool calls ·{' '}
+      {stats.power_checks
+        ? `${stats.power_checks} power check${stats.power_checks === 1 ? '' : 's'} · `
+        : ''}
       {tokens.toLocaleString()} tokens
     </p>
   )

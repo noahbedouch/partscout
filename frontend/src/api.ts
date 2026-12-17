@@ -108,6 +108,7 @@ export interface RunStats {
   cache_write_tokens: number
   rejected_submissions: number
   verification_rounds: number
+  power_checks?: number // missing from results saved before the tool existed
 }
 
 export interface PartQuantity {
