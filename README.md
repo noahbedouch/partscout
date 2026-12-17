@@ -2,47 +2,123 @@
 
 # PartScout
 
-Describe a hardware project in plain English ("a quadruped robot that walks and
-avoids obstacles, under $250") and get back a complete, verified parts list:
-real parts, quantities, prices, links, the reasoning behind each choice, wiring
-notes, and warnings.
+[![CI](https://github.com/noahbedouch/partscout/actions/workflows/ci.yml/badge.svg)](https://github.com/noahbedouch/partscout/actions/workflows/ci.yml)
 
-**The AI proposes, deterministic code verifies.** An LLM agent understands the
-project and picks parts from a structured catalog; plain code checks power,
-voltage, interfaces, and budget, and sends specific failures back to the agent
-until the design passes.
+Describe a hardware project in plain English ("a quadruped robot with 12 servos and a
+distance sensor, battery powered, under $250") and get back a parts list that has been
+checked to actually work together: real catalog parts, quantities, prices, how each
+part gets power and signals, and step-by-step power wiring.
 
-> Status: phase 4. Type a project, get a parts list chosen from the catalog by a
-> Claude tool-use agent and checked by a deterministic verifier (power budget,
-> voltages, interfaces, logic levels, budget) that sends failures back for revision.
-> An eval suite (`evals/`) scores the agent on 23 projects with deterministic checks.
+**The AI proposes, deterministic code verifies.** A Claude agent reads the project and
+picks parts from a structured catalog. Plain Python then checks the design the way an
+engineer would: does every input get a voltage it can take, can each supply carry the
+peak current of everything on it, does every part get the signals it needs from a
+part that has them to give, do 3.3V and 5V logic meet only through a level shifter,
+and is it within budget. Any failure goes back to the agent as a specific error, and
+it revises until the design passes or it reports that the catalog can't do it.
 
-## Architecture
+## How it works
 
+```mermaid
+flowchart LR
+    UI[React UI] -->|POST /designs| API[FastAPI]
+    API --> Agent[Agent loop]
+    Agent <-->|tool use| Claude[Claude]
+    Agent -->|search_parts / get_part| Catalog[(Catalog)]
+    Agent -->|submit_design| Verifier{Verifier}
+    Verifier -->|errors| Agent
+    Verifier -->|passes| Result[Verified design + generated power wiring]
+    Agent -->|report_infeasible| Report[Why it can't be built]
 ```
- React (Vite)  ──/api──▶  FastAPI  ──▶  Agent loop  ◀──▶  Claude (tool use)
-                            │             │
-                            │             ├─ search_parts / get_part ──▶ Catalog
-                            │             └─ submit_design ──▶ Verifier
-                            │                                   │ failures
-                            │             ◀─────────────────────┘
-                            └──▶ Catalog: seed JSON now, Postgres + pgvector next
-```
+
+- **Agent** (`backend/app/agent.py`, `tools.py`): a tool-use loop. The model searches
+  the catalog, then submits a design: BOM lines, power connections (which output feeds
+  which input, and which unit of a supply when there are several), signal
+  connections, and settings for adjustable regulators. If the request can't be met
+  (over budget, a part the catalog doesn't carry), it calls `report_infeasible`, which
+  is also checked: a budget claim must list parts whose catalog prices exceed the
+  budget, and a missing-part claim is rejected if a catalog search finds the part.
+- **Verifier** (`backend/app/verify/`): no model calls. It walks the power tree from
+  the loads up, so a regulator is charged for its loads' peak current scaled by voltage
+  and efficiency, and each unit of a multi-unit supply is checked on its own. It checks
+  voltage ranges, current limits (warning near limits that are estimates rather than
+  ratings), battery runtime, motor driver voltage and current, signal coverage and pin
+  capacity, logic levels, I2C address clashes, and budget.
+- **Generated wiring**: the power wiring the builder follows is produced from the
+  verified connections, not written by the model, so it can't disagree with what was
+  checked. Model-written notes are shown separately and labelled as unchecked.
+
+## Evals
+
+`evals/` scores the agent on 23 projects with deterministic grading: no model judges
+another. 18 should produce a design (robot cars, a quadruped, robot arms, a camera
+slider, sensor projects, a level-shifting trap, tight budgets) and 5 should not (far
+over budget, or needing a part the catalog lacks). A design passes if the verifier,
+re-run independently, finds no errors and it has what the prompt asked for; a refusal
+passes only with the right reason and evidence. Every case has a hand-built reference
+answer, and the oracle and null runs (all references, no answers) check the grader
+itself in CI.
+
+Latest live run on Claude Haiku 5.5 (from [`evals/history.jsonl`](evals/history.jsonl)):
+
+| | |
+|---|---|
+| Passed | 23/23 after the grader fix it led to; 22/23 as recorded |
+| Passed on the first answer | 18/23; the 4 designs that needed a retry each fixed a real error the verifier caught |
+| API cost for the whole suite | $0.069 |
+| Mean model calls per case | 3.1 |
+
+The first-try rate is the number to watch: once the pass rate reached 100%, it was the
+only one that still moved. Each run records every rejection with the checks it failed,
+and `python -m evals.replay` re-scores saved runs against the current code for free,
+so verifier changes are checked against past model answers without new API calls.
+`evals/regressions/` keeps 25 of those past rejections verbatim as tests: false
+positives that must stay accepted, and real mistakes that must stay rejected.
+
+Details: [`evals/README.md`](evals/README.md).
+
+## What I learned
+
+- **Text heuristics on model output were the biggest source of wasted work.** The
+  verifier once read the model's free-text notes for power-routing instructions. Each
+  new wording ("left unused because", "not the V+ terminal", "not driven from") got a
+  correct design rejected, and each fix only covered the wording that broke. The
+  durable fix was structural: generate the wiring instructions from the verified
+  connections and stop trusting notes for anything that matters.
+- **A saturated metric hides progress.** Ten live runs in a row scored 100%, so they
+  said nothing about whether changes helped. Recording first-try passes, and adding
+  cases aimed at the mistakes seen in traces, made the evals informative again.
+- **Check the grader as hard as the model.** Grading rules that asked for more than
+  the prompt did (a refusal had to list every requirement, even when a subset already
+  proved the budget impossible) failed correct answers. The oracle/null runs and the
+  replayed regressions catch that class of bug offline.
+- **Spend guards belong in the harness.** Live runs reserve a pessimistic cost
+  estimate before every call and stop before crossing a cap; the full history of 16
+  live runs cost $0.76.
+
+## Status
+
+Working end to end locally: type a project in the UI, get a verified parts list or an
+explanation of why it can't be built. The catalog is 42 hand-entered parts with
+structured specs. Not done yet: catalog search on Postgres + pgvector (the database
+runs in Docker but the app reads the JSON catalog), and a hosted deployment (`infra/`
+is a placeholder).
 
 ## Repo layout
 
 ```
-backend/    FastAPI app (Python 3.12): models, catalog, agent, tools, verifier
-frontend/   React + TypeScript (Vite)
-catalog/    seed_parts.json: hand-entered starter catalog with structured specs
-evals/      evaluation suite (phase 4)
-infra/      Terraform (phase 5)
+backend/    FastAPI app (Python 3.12): models, catalog, agent, tools, verifier; evals runner
+frontend/   React 19 + TypeScript (Vite)
+catalog/    seed_parts.json: the parts catalog with structured specs
+evals/      eval cases, reference answers, regressions, run history
+infra/      deployment (planned)
 ```
 
 ## Running locally (Windows, PowerShell)
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.12),
-Node 20+, and Docker Desktop (for Postgres).
+Prerequisites: [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you) and
+Node 20+. Docker Desktop is only needed for the Postgres container, which the app
+doesn't use yet.
 
 ```powershell
 copy .env.example .env          # then put your Anthropic API key in .env
@@ -56,14 +132,26 @@ uv run uvicorn app.main:app --reload
 cd frontend
 npm install
 npm run dev
-
-# Postgres (not used by the app yet)
-docker compose up -d
 ```
 
 ## Checks
 
+CI runs these on every push. None of them call the API.
+
 ```powershell
-cd backend;  uv run pytest; uv run ruff check .; uv run mypy app tests
-cd frontend; npm test; npm run lint; npm run build
+cd backend
+uv run ruff check app evals tests; uv run ruff format --check app evals tests
+uv run mypy app evals tests; uv run pytest
+
+cd frontend
+npm test; npm run lint; npm run build
+```
+
+Evals (from `backend/`):
+
+```powershell
+uv run python -m evals.run                 # offline: replays reference answers, 23/23
+uv run python -m evals.run --mode null     # offline: never answers, 0/23
+uv run python -m evals.replay              # offline: re-scores saved live runs
+uv run python -m evals.run --mode live --max-cost 0.25   # real API calls (~$0.07)
 ```
