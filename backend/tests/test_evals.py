@@ -154,11 +154,22 @@ def test_report_proving_cost_with_padding_fails(catalog: Catalog) -> None:
     padded = report(("towerpro-mg996r", 5), ("arduino-mega-2560", 3))
     g = grade(case, None, catalog, infeasible=padded)
     assert not g.checks["evidence"]
-    # Inflated counts of a requested part only count up to the requested quantity.
+    # One NEMA 17 ($14) is under $15; the Mega isn't requested, so it adds nothing.
     printer = BY_ID["printer-under-15"]  # 4 NEMA 17 + 4 A4988; $15
-    g = grade(printer, None, catalog, infeasible=report(("nema17-17hs4401", 40)))
+    short = report(("nema17-17hs4401", 1), ("arduino-mega-2560", 1))
+    g = grade(printer, None, catalog, infeasible=short)
     assert not g.checks["evidence"]
-    assert any("4 stepper drivers" in d for d in g.details)
+    assert any("4 NEMA 17 (have 1, need 4)" in d for d in g.details)
+
+
+def test_report_proving_cost_with_some_requirements_passes(catalog: Catalog) -> None:
+    # Four NEMA 17s alone ($56) are over $15, so the drivers needn't be listed.
+    printer = BY_ID["printer-under-15"]
+    assert grade(printer, None, catalog, infeasible=report(("nema17-17hs4401", 4))).passed
+    # Verbatim from live eval 4c88ad: servos and battery, no controller, $80 over $70.
+    arm = BY_ID["robot-arm-6dof-under-70"]
+    live = report(("towerpro-mg996r", 6), ("lipo-2s-2200-25c", 1))
+    assert grade(arm, None, catalog, infeasible=live).passed
 
 
 def test_report_with_the_wrong_reason_fails(catalog: Catalog) -> None:

@@ -5,9 +5,10 @@ A case passes when every check that applies to it passes:
   report_infeasible. Giving up any other way (repeated rejections, the iteration cap,
   a refusal) fails: the user gets no explanation.
 - reason / evidence (no_design): the report gives the case's reason, and for
-  over_budget its minimum_parts cover the case's requirements, with only the
-  requested quantities counted, and those alone cost more than the budget. Padding
-  the list with optional parts or inflated counts can't prove a request impossible.
+  over_budget the requested parts in its minimum_parts, counted only up to the
+  requested quantities, cost more than the budget. Any such subset proves the whole
+  request impossible, so the report needn't list every requirement; padding the list
+  with optional parts or inflated counts adds nothing.
   For not_in_catalog, the report's missing list names one of the case's missing_any
   words, so it reports the right absence.
 - parts_exist: every BOM part id is in the catalog (the tools should make this
@@ -93,8 +94,6 @@ def _grade_report(case: Case, report: Infeasibility, catalog: Catalog) -> Grade:
     if report.reason == "over_budget":
         lines = [(pq.part_id, pq.quantity) for pq in report.minimum_parts]
         budget = case.effective_budget
-        missing = _missing(case, lines, catalog)
-        details.extend(f"evidence lacks requirement: {m}" for m in missing)
         if case.requirements:
             cost = _requested_cost(case, lines, catalog)
         else:
@@ -104,7 +103,10 @@ def _grade_report(case: Case, report: Infeasibility, catalog: Catalog) -> Grade:
         over = budget is not None and cost > budget
         if budget is not None and not over:
             details.append(f"the requested parts cost ${cost:.2f}, within ${budget:.2f}")
-        checks["evidence"] = not missing and over
+            # What else the report could have counted.
+            missing = _missing(case, lines, catalog)
+            details.extend(f"evidence lacks requirement: {m}" for m in missing)
+        checks["evidence"] = over
     elif report.reason == "not_in_catalog" and case.missing_any:
         named = " ".join(report.missing).lower()
         checks["evidence"] = any(word.lower() in named for word in case.missing_any)

@@ -258,8 +258,7 @@
       "reason": "over_budget",
       "requirements": [
         {"label": "6 MG996R", "parts": ["towerpro-mg996r"], "min_qty": 6},
-        {"label": "LiPo", "parts": ["lipo-2s-2200-25c", "lipo-3s-2200-30c"]},
-        {"label": "controller", "category": "microcontroller"}
+        {"label": "LiPo", "parts": ["lipo-2s-2200-25c", "lipo-3s-2200-30c"]}
       ]
     }
   ]

@@ -44,7 +44,7 @@ check that applies passes:
 |---|---|
 | `outcome` | solvable cases return a design; `no_design` cases return an accepted `report_infeasible`. Giving up any other way (repeated rejections, iteration cap, refusal) fails, since the user gets no explanation |
 | `reason` | `no_design`: the report gives the case's reason (`over_budget` or `not_in_catalog`) |
-| `evidence` | `no_design`, over budget: the report's parts cover the case's requirements, and the requested quantities alone cost more than the budget, so padding the list can't prove a request impossible. Not in catalog: the report's `missing` list names one of the case's `missing_any` words, so it reports the right absence |
+| `evidence` | `no_design`, over budget: the requested parts in the report, counted only up to the requested quantities, cost more than the budget. Any such subset proves the request impossible, so the report needn't list every requirement, and padding the list with other parts or inflated counts adds nothing. Not in catalog: the report's `missing` list names one of the case's `missing_any` words, so it reports the right absence |
 | `parts_exist` | every BOM part id is in the catalog |
 | `verified` | the verifier, re-run independently on the returned design, finds no errors |
 | `budget` | the BOM total, recomputed from catalog prices, is within budget. Catalog parts only: items the notes say to buy elsewhere (wire, chassis, chargers) aren't priced, so a real build costs more |
