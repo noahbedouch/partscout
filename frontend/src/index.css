@@ -75,6 +75,8 @@ h2 {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 20px;
+  /* Model text can hold long unbroken tokens; break them rather than overflow. */
+  overflow-wrap: break-word;
 }
 
 label {
@@ -349,6 +351,7 @@ h3 {
   }
 
   table.stack td {
+    min-width: 0;
     padding: 0;
     border: none;
   }
