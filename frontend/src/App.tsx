@@ -206,7 +206,7 @@ export default function App() {
                 </li>
               ))}
             </ul>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Part</th>
@@ -221,7 +221,7 @@ export default function App() {
                   const part = partsById.get(line.part_id)
                   return (
                     <tr key={line.part_id}>
-                      <td>
+                      <td className="part">
                         {part ? (
                           <a href={part.url} target="_blank" rel="noreferrer">
                             {part.name}
@@ -230,9 +230,11 @@ export default function App() {
                           line.part_id
                         )}
                       </td>
-                      <td>{line.quantity}</td>
-                      <td>{line.subsystem}</td>
-                      <td>{line.reason}</td>
+                      <td className="meta" data-label="Qty">
+                        {line.quantity}
+                      </td>
+                      <td className="meta">{line.subsystem}</td>
+                      <td className="why">{line.reason}</td>
                       <td className="num">
                         {part ? formatUsd(part.price_usd * line.quantity) : '—'}
                       </td>
@@ -395,7 +397,7 @@ export default function App() {
           </p>
         )}
         <div className="table-wrap">
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Part</th>
@@ -408,14 +410,18 @@ export default function App() {
             <tbody>
               {shownParts.map((p) => (
                 <tr key={p.id}>
-                  <td>
+                  <td className="part">
                     <a href={p.url} target="_blank" rel="noreferrer" title={p.description}>
                       {p.name}
                     </a>
                   </td>
-                  <td>{p.category}</td>
-                  <td>{powerSummary(p)}</td>
-                  <td>{p.specs.logic_level}</td>
+                  <td className="meta">{p.category}</td>
+                  <td className="meta" data-label="Power">
+                    {powerSummary(p)}
+                  </td>
+                  <td className="meta" data-label="Logic">
+                    {p.specs.logic_level}
+                  </td>
                   <td className="num">{formatUsd(p.price_usd)}</td>
                 </tr>
               ))}

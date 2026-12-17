@@ -44,6 +44,8 @@ body {
   margin: 0 auto;
   padding: 32px 16px 64px;
   display: grid;
+  /* minmax(0, ...) stops a wide table from stretching the column past the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -269,4 +271,129 @@ h3 {
   color: var(--muted);
   font-size: 0.78rem;
   text-align: center;
+}
+
+/* Phones: tighter spacing, and tables reflow into one stacked block per row. */
+@media (max-width: 640px) {
+  .page {
+    padding: 20px 12px 48px;
+    gap: 14px;
+  }
+
+  .header img {
+    width: 32px;
+    height: 32px;
+  }
+
+  h1 {
+    font-size: 1.35rem;
+  }
+
+  .tagline {
+    font-size: 0.9rem;
+    line-height: 1.35;
+  }
+
+  .card {
+    padding: 16px 14px;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .actions button[type='submit'] {
+    flex: 1 1 auto;
+    padding: 11px 18px;
+  }
+
+  .examples {
+    gap: 6px;
+  }
+
+  .examples > .stats {
+    flex-basis: 100%;
+  }
+
+  button.chip {
+    padding: 6px 11px;
+    font-size: 0.86rem;
+  }
+
+  .catalog-head h2 {
+    margin-bottom: 4px;
+  }
+
+  table.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  table.stack,
+  table.stack tbody {
+    display: block;
+  }
+
+  table.stack tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 2px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.stack td {
+    padding: 0;
+    border: none;
+  }
+
+  /* Line one: part name and price. The wide basis pushes the details onto line two. */
+  table.stack td.part {
+    order: -2;
+    flex: 1 1 calc(100% - 96px);
+    min-width: 0;
+    font-weight: 600;
+  }
+
+  table.stack td.num {
+    order: -1;
+    flex: 0 0 80px;
+    font-weight: 600;
+  }
+
+  table.stack td.meta {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  table.stack td.meta + td.meta {
+    margin-left: -4px;
+    padding-left: 8px;
+    border-left: 1px solid var(--border);
+  }
+
+  table.stack td.meta[data-label]::before {
+    content: attr(data-label) ' ';
+  }
+
+  table.stack td.why {
+    flex-basis: 100%;
+    margin-top: 2px;
+    font-size: 0.88rem;
+  }
+
+  .wiring li {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .wiring li:last-child {
+    border-bottom: none;
+  }
 }
