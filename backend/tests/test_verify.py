@@ -812,117 +812,40 @@ def test_unused_optional_rail_is_fine(catalog: Catalog) -> None:
     assert errors == []
 
 
-def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> None:
-    # Verbatim from the live eval: the servos are wired straight to the regulators.
-    sub = quadruped(2)
-    sub["notes"] = [
-        "Servo power comes from the two 5V bucks through the PCA9685's servo supply "
-        "terminal block. Keep each buck's servo group on its own wiring."
-    ]
-    errors, _ = check(sub, catalog)
-    assert any("describes power on adafruit-pca9685's rail" in e.message for e in errors)
+# Notes about a servo driver's V+ rail, several of them verbatim from live evals where
+# a phrase-matching check misread them and rejected correct designs. Notes aren't
+# checked for rail routing: the power wiring the builder follows is generated from the
+# verified power_connections, and the UI labels notes as unchecked.
+RAIL_NOTES = [
+    "Servo power comes from the two 5V bucks through the PCA9685's servo supply "
+    "terminal block. Keep each buck's servo group on its own wiring.",
+    "The PCA9685's V+ servo terminal is left unused because the servos are powered "
+    "directly from the regulators.",
+    "Leave the PCA9685's V+ terminal block unconnected.",
+    "Nothing connects to the PCA9685 servo terminal; the servos get power elsewhere.",
+    "The servos are not powered through the PCA9685's V+ rail.",
+    "Do not connect anything to the PCA9685 V+ terminal.",
+    "Servo power comes straight from the regulators, not the PCA9685 V+ terminal, so "
+    "leave the PCA9685 V+ terminal block empty.",
+    "The servos are powered from the bucks, not from the PCA9685 servo rail.",
+    "Each MG996R has its own dedicated 5V UBEC, so the servos are not driven from the "
+    "PCA9685 V+ rail",
+    "Leave unused channels disconnected while powering servos through the PCA9685 V+ terminal.",
+    "Each PCA9685 gets its own regulator on its V+ terminal block.",
+    "Power the PCA9685 logic (VCC) from the Pico's 3.3V pin.",
+]
 
 
-@pytest.mark.parametrize(
-    "note",
-    [
-        # Verbatim from live eval 391aca, where it got a correct design rejected.
-        "The PCA9685's V+ servo terminal is left unused because the servos are powered "
-        "directly from the regulators.",
-        "Leave the PCA9685's V+ terminal block unconnected.",
-        "Nothing connects to the PCA9685 servo terminal; the servos get power elsewhere.",
-        "The servos are not powered through the PCA9685's V+ rail.",
-        "Do not connect anything to the PCA9685 V+ terminal.",
-        # Verbatim from live eval 3f7aa4, where it got a correct design rejected.
-        "Servo power comes straight from the regulators, not the PCA9685 V+ terminal, so "
-        "leave the PCA9685 V+ terminal block empty.",
-        "The servos are powered from the bucks, not from the PCA9685 servo rail.",
-        # Verbatim from live eval 035421, where it got a correct design rejected.
-        "Each MG996R has its own dedicated 5V UBEC, so the servos are not driven from the "
-        "PCA9685 V+ rail",
-        "Servo current is not drawn from the PCA9685 V+ terminal.",
-        "The servos are not supplied by the PCA9685 V+ rail.",
-    ],
-)
-def test_note_saying_an_unused_rail_is_unused_is_fine(catalog: Catalog, note: str) -> None:
-    sub = quadruped(2)
-    sub["notes"] = [note]
-    errors, _ = check(sub, catalog)
-    assert errors == []
+@pytest.mark.parametrize("note", RAIL_NOTES)
+def test_rail_notes_dont_reject_a_design(catalog: Catalog, note: str) -> None:
+    # quadruped wires the servos straight to the regulators; rail_quad uses the rails.
+    for sub in (quadruped(2), rail_quad(2)):
+        sub["notes"] = [note]
+        errors, _ = check(sub, catalog)
+        assert errors == []
 
 
-def test_note_saying_servos_are_not_powered_directly_routes_through_the_rail(
-    catalog: Catalog,
-) -> None:
-    sub = quadruped(2)
-    sub["notes"] = ["The servos are not powered directly but through the PCA9685's V+ terminal."]
-    errors, _ = check(sub, catalog)
-    assert any("no power connection uses that rail" in e.message for e in errors)
-
-
-ROUTED_WITH_OTHER_UNUSED_WORDS = (
-    "Leave unused channels disconnected while powering servos through the PCA9685 V+ terminal."
-)
-
-
-def test_unused_words_about_something_else_still_route_through_the_rail(
-    catalog: Catalog,
-) -> None:
-    # "unused" is about the channels: the note sends servo power through the rail.
-    sub = quadruped(2)
-    sub["notes"] = [ROUTED_WITH_OTHER_UNUSED_WORDS]
-    errors, _ = check(sub, catalog)
-    assert any("no power connection uses that rail" in e.message for e in errors)
-    sub = rail_quad(2)
-    sub["notes"] = [ROUTED_WITH_OTHER_UNUSED_WORDS]
-    errors, _ = check(sub, catalog)
-    assert errors == []
-
-
-def test_negated_rail_mention_contradicts_a_used_rail(catalog: Catalog) -> None:
-    sub = rail_quad(2)
-    sub["notes"] = ["Servo power comes from the regulators, not the PCA9685 V+ terminal."]
-    errors, _ = check(sub, catalog)
-    assert any("your power connections do use that rail" in e.message for e in errors)
-
-
-def test_rail_mention_after_not_with_more_words_still_routes(catalog: Catalog) -> None:
-    # "not only ... but the V+ terminal": the rail fragment isn't a negated mention.
-    sub = quadruped(2)
-    sub["notes"] = ["Power comes not from the Pico but through the PCA9685 V+ terminal."]
-    errors, _ = check(sub, catalog)
-    assert any("no power connection uses that rail" in e.message for e in errors)
-
-
-def test_not_driven_from_the_rail_contradicts_a_used_rail(catalog: Catalog) -> None:
-    sub = rail_quad(2)
-    sub["notes"] = ["The servos are not driven from the PCA9685 V+ rail."]
-    errors, _ = check(sub, catalog)
-    assert any("your power connections do use that rail" in e.message for e in errors)
-
-
-def test_not_driven_directly_still_routes_through_the_rail(catalog: Catalog) -> None:
-    sub = quadruped(2)
-    sub["notes"] = ["The servos are not driven directly; they run off the PCA9685 V+ terminal."]
-    errors, _ = check(sub, catalog)
-    assert any("no power connection uses that rail" in e.message for e in errors)
-
-
-def test_prohibition_on_the_rail_contradicts_a_used_rail(catalog: Catalog) -> None:
-    sub = rail_quad(2)
-    sub["notes"] = ["Do not connect anything to the PCA9685 V+ terminal."]
-    errors, _ = check(sub, catalog)
-    assert any("your power connections do use that rail" in e.message for e in errors)
-
-
-def test_note_calling_a_used_rail_unused_is_an_error(catalog: Catalog) -> None:
-    sub = rail_quad(2)
-    sub["notes"] = ["The PCA9685's V+ terminal is left unused."]
-    errors, _ = check(sub, catalog)
-    assert any("your power connections do use that rail" in e.message for e in errors)
-
-
-def test_note_putting_two_supplies_on_a_used_rail_is_an_error(catalog: Catalog) -> None:
+def test_rail_can_share_servos_with_a_direct_supply(catalog: Catalog) -> None:
     # Six servos on board #1's rail (regulator #1), six wired straight to regulator #2.
     sub = rail_quad(1)
     sub["power_connections"] = [
@@ -934,25 +857,6 @@ def test_note_putting_two_supplies_on_a_used_rail_is_an_error(catalog: Catalog) 
         power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6),
         power("pololu-d36v50f5", "VOUT", "towerpro-mg90s", "V+", 6, unit=2),
     ]
-    errors, _ = check(sub, catalog)
-    assert errors == []
-    sub["notes"] = [
-        "Servo power comes from the two 5V bucks through the PCA9685's servo supply terminal block."
-    ]
-    errors, _ = check(sub, catalog)
-    assert any("a rail takes exactly one supply" in e.message for e in errors)
-
-
-def test_notes_about_the_boards_logic_power_are_fine(catalog: Catalog) -> None:
-    sub = quadruped(2)
-    sub["notes"] = ["Power the PCA9685 logic (VCC) from the Pico's 3.3V pin."]
-    errors, _ = check(sub, catalog)
-    assert errors == []
-
-
-def test_note_about_a_rail_in_use_is_fine(catalog: Catalog) -> None:
-    sub = rail_quad(2)
-    sub["notes"] = ["Each PCA9685 gets its own regulator on its V+ terminal block."]
     errors, _ = check(sub, catalog)
     assert errors == []
 

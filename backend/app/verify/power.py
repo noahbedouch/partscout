@@ -73,39 +73,6 @@ SUPPLY_WORDS = re.compile(
 # What makes a tie about power rather than ground: it names outputs or a rail.
 OUTPUT_WORDS = re.compile(r"\b(?:outputs?|rails?|vout)\b|\bv\+", re.IGNORECASE)
 GROUND_WORDS = re.compile(r"\b(?:grounds?|gnd)\b", re.IGNORECASE)
-# A note routing power through a board's pass-through rail ("through the PCA9685's servo
-# supply terminal block").
-RAIL_WORDS = re.compile(
-    r"\b(?:terminal|servo rail|servo supply|header rail)\b|\bv\+", re.IGNORECASE
-)
-# A note saying a rail stays empty ("the V+ terminal is left unused", "nothing is
-# connected to the servo terminal", "servos are not powered through the V+ rail").
-RAIL_UNUSED = re.compile(
-    r"\b(?:unused|unconnected|disconnected|unpowered|empty)\b"
-    # "not powered directly" says the opposite: power does go through the rail.
-    r"|\bnot\s+(?:be\s+)?(?:used|connected|wired|powered|fed|driven|supplied|sourced|drawn"
-    r"|taken|routed)\b(?!\s+(?:directly|straight))"
-    r"|\b(?:nothing|no\s+(?:wires?|power|supply|connection))\b[^.;]*?"
-    r"\b(?:to|on|into|connects?|connected|goes)\b"
-    # "the servos are not driven from the V+ rail", "not taken from the terminal".
-    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via|from)\b"
-    # "straight from the regulators, not the V+ terminal": a fragment that is only a
-    # negated mention of the rail ("not (from) the ...").
-    r"|^\s*(?:and\s+|but\s+)?not\s+(?:from\s+|on\s+|to\s+)?(?:the|its|a|any)\b"
-    # "do not connect anything to the V+ terminal", but not "don't power them directly".
-    r"|\b(?:do not|don't|never|must not|should not|shouldn't)\s+(?:\w+\s+){0,3}?"
-    r"(?:connect|wire|plug|feed|power|attach|run|put)\w*\b(?!.*\b(?:directly|straight)\b)",
-    re.IGNORECASE,
-)
-# Where a clause turns to another subject: "leave unused channels disconnected | while
-# powering servos through the V+ terminal". Unused-wording counts only in the fragment
-# that names the rail.
-FRAGMENT_BREAK = re.compile(
-    r",|\b(?:while|whereas|but|and|because|since|so|then|instead)\b", re.IGNORECASE
-)
-PLURAL_SUPPLIES = re.compile(
-    r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries)\b", re.IGNORECASE
-)
 # A prohibition right before the joining verb ("do not wire them in parallel"), not a
 # reason elsewhere in the sentence ("to avoid brownouts, wire them in parallel").
 NEGATION = re.compile(
@@ -338,50 +305,6 @@ class PowerChecker:
                         "power routing from the notes",
                     )
                     break
-
-    def check_note_rails(self) -> None:
-        """Notes about a board's pass-through rail (a servo driver's V+ terminal) must
-        agree with the checked wiring. Rejected: routing power through a rail the design
-        leaves unused, calling a used rail unused, and several supplies on a rail at all
-        (one rail takes one supply), e.g. "the two bucks feed the servos through the
-        PCA9685's terminal block". Saying an unused rail is unused is fine."""
-        for pid, part in self.ctx.parts.items():
-            if not any(o.fed_by is not None for o in part.specs.power_outputs):
-                continue
-            used = any(e.source.id == pid and e.output.fed_by is not None for e in self.wiring)
-            names = {part.id, part.mpn.split()[0].lower()}
-            names |= {
-                w.strip("()").lower() for w in part.name.split() if any(c.isdigit() for c in w)
-            }
-            for note in self.ctx.design.notes:
-                for clause in CLAUSE_BREAK.split(note):
-                    if not (any(n in clause.lower() for n in names) and RAIL_WORDS.search(clause)):
-                        continue
-                    rail_bits = [f for f in FRAGMENT_BREAK.split(clause) if RAIL_WORDS.search(f)]
-                    # Every mention of the rail says it stays empty. (A fragment can lose
-                    # the rail word to the split; then fall back to the whole clause.)
-                    says_unused = (
-                        all(RAIL_UNUSED.search(f) for f in rail_bits)
-                        if rail_bits
-                        else bool(RAIL_UNUSED.search(clause))
-                    )
-                    if not used and says_unused:
-                        continue
-                    if not used:
-                        problem = "but no power connection uses that rail"
-                    elif says_unused:
-                        problem = "but your power connections do use that rail"
-                    elif PLURAL_SUPPLIES.search(clause):
-                        problem = "but a rail takes exactly one supply"
-                    else:
-                        continue
-                    self.ctx.error(
-                        "power_wiring",
-                        f"a note describes power on {pid}'s rail ({clause.strip()!r}), "
-                        f"{problem}; drop power routing from the notes (the power wiring is "
-                        "generated from your power_connections)",
-                    )
-                    return
 
     def check_note_settings(self) -> None:
         """Notes are free text from the model. Once a design has output settings, those
@@ -887,7 +810,6 @@ def check_power(ctx: Context) -> None:
     checker.resolve_settings()
     checker.check_note_settings()
     checker.check_note_pooling()
-    checker.check_note_rails()
     checker.check_voltages()
     checker.record_input_voltages()
     checker.check_coverage()
