@@ -5,15 +5,21 @@ services:
     name: partscout-api
     runtime: python
     plan: free
-    rootDir: backend
-    buildCommand: pip install uv && uv sync --locked --no-dev
-    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # No rootDir: the API reads catalog/ at runtime, so it runs from the whole repo.
+    buildCommand: cd backend && pip install uv && uv sync --locked --no-dev
+    startCommand: cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     autoDeploy: true
+    # Redeploy only when something the API uses changes.
+    buildFilter:
+      paths:
+        - backend/**
+        - catalog/**
+        - render.yaml
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      # A key from a Console workspace with a spend limit: the dependable total stop.
+      # A key from a Console workspace with a spend limit (monthly, not lifetime).
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ANTHROPIC_MODEL
@@ -21,7 +27,7 @@ services:
       # The Netlify site's URL as a JSON list, e.g. ["https://partscout.netlify.app"].
       - key: CORS_ORIGINS
         sync: false
-      # Demo spend limits (app/demo.py). In memory, so they reset if the service restarts.
+      # Demo spend limits (app/demo.py). In memory, so they reset when the service restarts.
       - key: DEMO_DAILY_CAP_USD
         value: "0.25"
       - key: DEMO_TOTAL_CAP_USD

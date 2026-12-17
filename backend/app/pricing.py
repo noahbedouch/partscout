@@ -1,5 +1,8 @@
 """Model prices and what a run costs. Used by the live demo's spend guard and the evals."""
 
+import json
+from typing import Any
+
 # USD per million tokens (input, output), first-party API. Spend guards refuse a model
 # that isn't listed, since they can't work without a price.
 PRICES: dict[str, tuple[float, float]] = {
@@ -17,3 +20,12 @@ def cost_usd(usage: dict[str, int], price: tuple[float, float]) -> float:
         + usage["output"] * p_out
     ) / 1_000_000
     return round(dollars, 6)
+
+
+def worst_case_usd(request: dict[str, Any], price: tuple[float, float]) -> float:
+    """A pessimistic price for one model call before it's made: the full max_tokens of
+    output, plus the request's input at one token per 3 characters (real text runs
+    nearer 4) billed at the cache-write rate, the highest input rate."""
+    p_in, p_out = price
+    chars = len(json.dumps(request, default=str))
+    return (chars / 3 * p_in * 1.25 + int(request.get("max_tokens", 0)) * p_out) / 1e6

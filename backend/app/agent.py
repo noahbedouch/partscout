@@ -104,10 +104,13 @@ class LLMClient(Protocol):
     def messages(self) -> _Messages: ...
 
 
-def default_client() -> LLMClient:
+def default_client(max_retries: int = 2) -> LLMClient:
     # The key comes from .env via settings (pydantic-settings doesn't export it to the
     # process environment). If it's unset, the SDK falls back to its own credential lookup.
-    return cast(LLMClient, anthropic.Anthropic(api_key=settings.anthropic_api_key or None))
+    return cast(
+        LLMClient,
+        anthropic.Anthropic(api_key=settings.anthropic_api_key or None, max_retries=max_retries),
+    )
 
 
 def _user_prompt(request: DesignRequest, budget_usd: float | None) -> str:

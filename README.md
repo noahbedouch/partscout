@@ -125,12 +125,14 @@ Live designs spend real API credits, so the public demo is limited (`app/demo.py
   frontend (`python -m evals.examples <run>` rebuilds them). They cost nothing and show
   even while the API is waking up.
 - Live designs are capped at $0.25 of estimated spend per day, $2 in total, 5 per
-  visitor per hour, and 2 at a time. Each model call is metered, and a single design
-  stops at $0.03 (about 10x a typical one). A design starts only if the spend so far,
-  plus that ceiling for every design already running, stays under the caps.
-- These limits live in memory and reset when the free service restarts, so the
-  dependable total stop is a spend limit on the API key's workspace in the Anthropic
-  Console.
+  visitor per hour, and 2 at a time. Before each model call the meter prices it at
+  its worst case (full output, pessimistic input) and stops the design if that could
+  take it past $0.03, about 10x a typical one; a failed call is charged at that worst
+  case. A design starts only if the spend so far, plus $0.03 for every design already
+  running, stays under the caps.
+- These limits live in memory and reset when the free service restarts. The backstop
+  is a spend limit on the API key's workspace in the Anthropic Console, which caps
+  each month rather than the demo's lifetime; ending the demo means revoking the key.
 
 ## Repo layout
 

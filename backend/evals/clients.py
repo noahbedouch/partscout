@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agent import LLMClient
-from app.pricing import cost_usd
+from app.pricing import cost_usd, worst_case_usd
 
 
 @dataclass
@@ -103,9 +103,7 @@ class Ledger:
     def reserve(self, request: dict[str, Any]) -> None:
         if self.cap_usd is None:
             return
-        p_in, p_out = self.price
-        chars = len(json.dumps(request, default=str))
-        worst = (chars / 3 * p_in * 1.25 + int(request.get("max_tokens", 0)) * p_out) / 1e6
+        worst = worst_case_usd(request, self.price)
         if self.spent_usd + worst > self.cap_usd:
             self.exhausted = True
             raise BudgetExhausted(

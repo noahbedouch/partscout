@@ -6,9 +6,10 @@ Off unless configured (settings.demo_*), so local development is unlimited. When
 - a per-run cap: every model call is metered, and a run that reaches it stops
 - a limit on designs per visitor per hour, and on designs running at once
 
-State lives in memory, so a restart (the free host sleeps when idle) resets it. The
-dependable total stop is a spend limit on the API key's workspace in the Anthropic
-Console; these caps keep a single day, a single visitor, or a single run in bounds.
+State lives in memory, so a restart (the free host sleeps when idle) resets the daily
+and total counts. The backstop is a spend limit on the API key's workspace in the
+Anthropic Console, which is monthly, not lifetime; to end the demo for good, revoke
+the key or remove it from the host.
 """
 
 import threading
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.agent import LLMClient
-from app.pricing import PRICES, cost_usd
+from app.pricing import PRICES, cost_usd, worst_case_usd
 
 
 class DemoLimit(Exception):
@@ -34,13 +35,21 @@ class _MeteredMessages:
         self._meter = meter
 
     def create(self, **kwargs: Any) -> Any:
-        if self._meter.spent_usd >= self._meter.run_cap_usd:
+        # Checked before the call with a pessimistic price for it, so a run's spend never
+        # passes its cap (the guard's reservations depend on that).
+        worst = worst_case_usd(kwargs, self._meter.price)
+        if self._meter.spent_usd + worst > self._meter.run_cap_usd:
             raise DemoLimit(
                 "this design used its share of the demo budget before finishing; "
                 "try a simpler description",
                 status=422,
             )
-        response = self._meter.inner.messages.create(**kwargs)
+        try:
+            response = self._meter.inner.messages.create(**kwargs)
+        except Exception:
+            # A failed call (a timeout, say) may still be billed; assume the worst.
+            self._meter.spent_usd += worst
+            raise
         u = response.usage
         usage = {
             "input": u.input_tokens,
@@ -98,11 +107,14 @@ class SpendGuard:
     def _today(self) -> int:
         return int(self._clock() // 86400)  # UTC day number
 
+    def _roll_day(self) -> None:
+        if self._today() != self._day:
+            self._day, self.spent_today = self._today(), 0.0
+
     def admit(self, visitor: str) -> None:
         """Count a design as started, or raise DemoLimit if it would break a limit."""
         with self._lock:
-            if self._today() != self._day:
-                self._day, self.spent_today = self._today(), 0.0
+            self._roll_day()
             # Each running design might still spend up to the per-run cap.
             reserved = (self.running + 1) * self.run_cap_usd
             if self.total_cap_usd is not None and self.spent_total + reserved > self.total_cap_usd:
@@ -132,6 +144,8 @@ class SpendGuard:
     def settle(self, spent_usd: float) -> None:
         """A design admitted earlier finished (or failed) after spending this much."""
         with self._lock:
+            # Charged to the day it finishes on, so a run crossing midnight isn't lost.
+            self._roll_day()
             self.running -= 1
             self.spent_today += spent_usd
             self.spent_total += spent_usd
