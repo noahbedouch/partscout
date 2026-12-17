@@ -4,6 +4,10 @@
 
 [![CI](https://github.com/noahbedouch/partscout/actions/workflows/ci.yml/badge.svg)](https://github.com/noahbedouch/partscout/actions/workflows/ci.yml)
 
+**[Try it live →](https://partscoutdemo.netlify.app/)** Saved examples open instantly. A new
+design runs a real agent call on a small daily budget, and the free API server can take
+about a minute to wake up the first time.
+
 Describe a hardware project in plain English ("a quadruped robot with 12 servos and a
 distance sensor, battery powered, under $250") and get back a parts list that has been
 checked to actually work together: real catalog parts, quantities, prices, how each
