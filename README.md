@@ -80,11 +80,15 @@ Latest live run on Claude Haiku 5.5 (from [`evals/history.jsonl`](evals/history.
 
 | | |
 |---|---|
-| Passed (as recorded) | 22/23: one correct refusal failed a grading rule that was too strict |
-| Passed after fixing that rule (re-graded offline) | 23/23 |
-| Passed on the first answer (as recorded) | 18/23; re-graded, the refusal also passed first try (19/23). The 4 designs that needed a retry each fixed a real error the verifier caught |
-| API cost for the whole suite | $0.069 |
-| Mean model calls per case | 3.1 |
+| Passed | 23/23 |
+| Passed on the first answer | 21/23. Both retries were notes that told the builder to dial in a regulator voltage, which belongs in `output_settings`; none were power errors |
+| API cost for the whole suite | $0.084 |
+| Mean model calls per case | 3.9 |
+
+Before the agent had `check_power`, the previous run passed 22/23 (23/23 once a grading
+rule that was too strict was fixed) with 18/23 on the first answer; three of its four
+retries were power errors. One run each, so treat the change as a strong signal rather
+than a measured rate. The dry runs cost about 0.8 extra model calls per case.
 
 The first-try rate is the number to watch: once the pass rate reached 100%, it was the
 only one that still moved. Each run records every rejection with the checks it failed,
@@ -103,6 +107,10 @@ Details: [`evals/README.md`](evals/README.md).
   correct design rejected, and each fix only covered the wording that broke. The
   durable fix was structural: generate the wiring instructions from the verified
   connections and stop trusting notes for anything that matters.
+- **Giving the model the checker beat giving it more rules.** Power mistakes kept
+  getting through even as the prompt spelled out how to add up stall currents. Exposing
+  the verifier's own power checks as a dry-run tool, with each supply's load against its
+  limit, took power rejections from three in a run to none.
 - **A saturated metric hides progress.** Ten live runs in a row scored 100%, so they
   said nothing about whether changes helped. Recording first-try passes, and adding
   cases aimed at the mistakes seen in traces, made the evals informative again.
