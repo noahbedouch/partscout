@@ -1,0 +1,96 @@
+{
+  "source": "live eval 40e687, robot-car-basic, rejected submission 1",
+  "prompt": "A small two-wheel robot car that drives around my desk on battery power, under $40.",
+  "budget_usd": 40.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "signal_wiring"
+  ],
+  "rejected_with": [
+    "raspberry-pi-pico doesn't provide dc_motor"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Raspberry Pi Pico runs the driving logic and generates PWM for the motor driver."
+      },
+      {
+        "name": "Power",
+        "purpose": "Single 18650 Li-ion cell powers the Pico (VSYS) and the motor driver supply directly; 3.6-4.2V suits both."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "Two TT gearmotors driven by a DRV8833 dual H-bridge for differential drive."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Cheapest capable controller with 16 PWM channels and 3.3V logic; accepts 1S battery on VSYS."
+      },
+      {
+        "part_id": "adafruit-drv8833",
+        "quantity": 1,
+        "subsystem": "Actuation",
+        "reason": "Small dual H-bridge rated 1.2A per channel, enough for two TT motors, with a 2.7-10.8V motor supply that fits a 1S cell."
+      },
+      {
+        "part_id": "adafruit-tt-motor-200rpm",
+        "quantity": 2,
+        "subsystem": "Actuation",
+        "reason": "Cheap 3-6V gearmotors used in beginner robot car kits; one per wheel."
+      },
+      {
+        "part_id": "samsung-18650-25r",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "2500mAh 18650 cell gives a long run time at low cost and sits within the Pico and DRV8833 voltage ranges."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "samsung-18650-25r",
+        "source_output": "Cell",
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      },
+      {
+        "source": "samsung-18650-25r",
+        "source_output": "Cell",
+        "load": "adafruit-drv8833",
+        "load_input": "VM (motor supply)"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-drv8833",
+        "interface": "pwm"
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-tt-motor-200rpm",
+        "interface": "dc_motor"
+      },
+      {
+        "provider": "adafruit-drv8833",
+        "consumer": "adafruit-tt-motor-200rpm",
+        "interface": "dc_motor",
+        "quantity": 2
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Chassis, two wheels, a caster or ball wheel for the third contact point, and mounting hardware are not in the catalog; buy them separately.",
+      "Buy an 18650 holder with leads and a protected 1S charger (TP4056-style with protection) separately; the cell must not be charged without protection.",
+      "Connect the motor leads to the DRV8833 output terminals (A and B for each channel). Wire the four DRV8833 input pins to four Pico PWM-capable GPIOs.",
+      "Use 20-22 AWG wire for motor and battery runs; add a slide switch in the battery positive lead for power control.",
+      "The DRV8833 has no logic supply pin; it takes logic levels directly from the Pico's 3.3V GPIOs.",
+      "Program the Pico over USB with MicroPython or the C SDK; keep the battery disconnected while flashing if the USB and battery are both connected to avoid back-feeding."
+    ]
+  }
+}

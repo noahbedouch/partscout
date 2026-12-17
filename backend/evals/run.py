@@ -33,6 +33,7 @@ from app.models import DesignRequest, DesignResult
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
 from evals.grade import grade
+from evals.traces import rejection_summary, rejections
 
 # USD per million tokens (input, output), first-party API. Live runs refuse a model
 # that isn't listed, since the spend guard can't work without a price.
@@ -105,6 +106,10 @@ def run_case(
     report = result.infeasible if result else None
     g = grade(case, design, catalog, failure, report)
     cost = cost_usd(recorder.usage, ledger.price)
+    trace = recorder.trace()
+    rejected = [
+        {"tool": r.tool, "checks": r.checks, "message": r.message} for r in rejections(trace)
+    ]
     row: dict[str, Any] = {
         "prompt_id": case.id,
         "prompt": case.prompt,
@@ -119,6 +124,9 @@ def run_case(
         "iterations": recorder.calls,
         "tool_calls": result.stats.tool_calls if result else None,
         "rejected_submissions": result.stats.rejected_submissions if result else None,
+        # Passed on its first final answer, with no verifier rejection to recover from.
+        "first_try": bool(g.passed and not rejected),
+        "rejections": rejected,
         "usage": recorder.usage,
         "cost_usd": cost,
         "latency_s": latency,
@@ -129,7 +137,7 @@ def run_case(
         "warnings": len(design.warnings) if design else None,
         "infeasible": report.model_dump() if report else None,
     }
-    return CaseOutcome(row, None, recorder.trace(), cost)
+    return CaseOutcome(row, None, trace, cost)
 
 
 def _append(path: Path, record: dict[str, Any]) -> None:
@@ -174,6 +182,7 @@ def run_suite(
         extra = f" ({row['failure_kind']})" if row["failure_kind"] else ""
         echo(
             f"{verdict} {case.id}{extra}: {row['iterations']} calls, API ${outcome.cost_usd:.4f}"
+            + (f", {len(row['rejections'])} rejected" if row["rejections"] else "")
             + (f" - {row['details'][0]}" if row["details"] else "")
         )
     suite.spent_usd = ledger.spent_usd
@@ -211,6 +220,8 @@ def summarize(suite: SuiteResult, *, run_id: str, mode: str, model: str) -> dict
         "by_expect": tally(lambda r: [r["expect"]]),
         "by_tag": tally(lambda r: r["tags"]),
         "failed_cases": [r["prompt_id"] for r in rows if not r["grade"]["pass"]],
+        # With every case passing, this is what still varies run to run.
+        **rejection_summary(rows),
         "failure_kinds": failures,
         "errors": len(suite.errors),
         "skipped": suite.skipped,
@@ -309,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         f"\n{summary['passed']}/{summary['cases']} passed "
         f"({summary['pass_rate']:.0%}, 95% CI {lo:.0%}-{hi:.0%}) "
         f"[design {expect.get('design', '0/0')}, no_design {expect.get('no_design', '0/0')}], "
+        f"first try {summary['first_try_passed']}/{summary['cases']}, "
         f"API spend ${summary['cost_usd']:.4f}, {summary['errors']} errors -> {out_dir}"
     )
     # 2 = incomplete (errors or skipped cases), so scripts can tell it apart from a

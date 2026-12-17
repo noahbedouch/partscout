@@ -1,0 +1,97 @@
+{
+  "source": "live eval ead90f, stepper-turntable, rejected submission 1",
+  "prompt": "A motorized photo turntable driven by a NEMA 17 stepper motor, controlled by an Arduino Uno and powered from a 12V wall adapter.",
+  "budget_usd": null,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "signal_wiring"
+  ],
+  "rejected_with": [
+    "arduino-uno-r3 -> pololu-a4988 gpio has quantity 2 but the BOM has only 1 pololu-a4988; quantity counts units of pololu-a4988, not pins (each unit already gets the 2 it requires)"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "control",
+        "purpose": "Arduino Uno generates STEP/DIR pulses to rotate the turntable"
+      },
+      {
+        "name": "power",
+        "purpose": "12V wall adapter supplies the Uno via barrel jack and the stepper driver motor supply"
+      },
+      {
+        "name": "actuation",
+        "purpose": "A4988 driver runs the NEMA 17 stepper that turns the platter"
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-uno-r3",
+        "quantity": 1,
+        "subsystem": "control",
+        "reason": "Requested controller; generates STEP/DIR signals and runs the turntable sequence."
+      },
+      {
+        "part_id": "pololu-a4988",
+        "quantity": 1,
+        "subsystem": "actuation",
+        "reason": "Only stepper driver in the catalog; STEP/DIR interface matches the Uno's GPIO and it accepts 5V logic."
+      },
+      {
+        "part_id": "nema17-17hs4401",
+        "quantity": 1,
+        "subsystem": "actuation",
+        "reason": "Requested NEMA 17 stepper motor that turns the turntable."
+      },
+      {
+        "part_id": "wall-adapter-12v-2a",
+        "quantity": 1,
+        "subsystem": "power",
+        "reason": "Requested 12V wall adapter; powers the Uno barrel jack and the driver motor supply."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "wall-adapter-12v-2a",
+        "source_output": "Barrel 12V",
+        "load": "arduino-uno-r3",
+        "load_input": "VIN / barrel jack"
+      },
+      {
+        "source": "wall-adapter-12v-2a",
+        "source_output": "Barrel 12V",
+        "load": "pololu-a4988",
+        "load_input": "VMOT (motor supply)"
+      },
+      {
+        "source": "arduino-uno-r3",
+        "source_output": "3.3V pin",
+        "load": "pololu-a4988",
+        "load_input": "VDD (logic)"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "arduino-uno-r3",
+        "consumer": "pololu-a4988",
+        "interface": "gpio",
+        "quantity": 2
+      },
+      {
+        "provider": "pololu-a4988",
+        "consumer": "nema17-17hs4401",
+        "interface": "stepper"
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Stepper driver limit: the NEMA 17 is rated 1.7A per phase, but the A4988 is only comfortable to about 1A without a heatsink. Set the A4988 current limit (trimmer pot) to roughly 1A before connecting the motor. A turntable has low torque demands, so this is usually sufficient.",
+      "Connect the A4988 STEP and DIR pins to two Uno digital GPIO pins (e.g., D2 and D3). Set MS1/MS2/MS3 low for full-step or leave them open; add jumpers for microstepping if smoother motion is wanted.",
+      "Add a 100 uF electrolytic capacitor (rated 25V or higher) across the A4988 VMOT and GND pins, close to the board, to protect against voltage spikes. Source it separately.",
+      "Use a barrel-jack-to-terminal adapter if you prefer screw terminals; the wall adapter is 5.5x2.1mm center-positive.",
+      "Wiring, headers, a motor-to-driver cable, and a turntable platform with a belt or gear reduction are not in the catalog and must be sourced separately.",
+      "Keep the motor's total current in mind: the 2A wall adapter covers the Uno plus the driver at 1A set current with headroom."
+    ]
+  }
+}

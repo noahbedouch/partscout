@@ -17,6 +17,7 @@ from evals.cases import Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
 from evals.grade import grade
 from evals.run import main, run_suite, select_cases, summarize, wilson_interval
+from evals.traces import rejections
 from tests.fakes import FakeClient, FakeResponse, FakeUsage, text, tool_call
 
 CASES = load_cases()
@@ -374,3 +375,54 @@ def test_appended_records_use_lf_line_endings(tmp_path: Path) -> None:
     run_module._append(path, {"a": 1})
     run_module._append(path, {"b": 2})
     assert path.read_bytes() == b'{"a": 1}\n{"b": 2}\n'
+
+
+def test_a_retried_case_records_its_rejection_and_misses_first_try(
+    catalog: Catalog, tmp_path: Path
+) -> None:
+    case = BY_ID["robot-car-basic"]
+    ref = load_reference(case.id)
+    assert ref is not None
+    broken = {**ref[1], "power_connections": []}
+    client = FakeClient(
+        [
+            FakeResponse([text("first try"), tool_call(SUBMIT_DESIGN, broken, "c1")]),
+            FakeResponse([tool_call(*ref, "c2")]),
+        ]
+    )
+    suite = run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0)))
+    (row,) = suite.rows
+    assert row["grade"]["pass"] == 1.0 and row["first_try"] is False
+    (rejection,) = row["rejections"]
+    assert rejection["tool"] == SUBMIT_DESIGN and "power_missing" in rejection["checks"]
+    summary = summarize(suite, run_id="x", mode="live", model="test")
+    assert summary["first_try_passed"] == 0 and summary["retried_cases"] == [case.id]
+    assert summary["rejected_submissions"] == 1
+    assert summary["rejections_by_check"]["power_missing"] == 1
+
+
+def test_oracle_passes_every_case_on_the_first_try(catalog: Catalog, tmp_path: Path) -> None:
+    suite = run(
+        CASES, catalog, tmp_path, lambda c: ScriptedClient(load_reference(c.id)), Ledger((0, 0))
+    )
+    summary = summarize(suite, run_id="x", mode="oracle", model="test")
+    assert summary["first_try_passed"] == len(CASES) and summary["rejected_submissions"] == 0
+
+
+def test_rejections_pair_results_with_their_calls() -> None:
+    trace = [
+        {"role": "tool_call", "name": "search_parts", "content": "{}"},
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": '{"notes": []}'},
+        {"role": "tool_result", "content": "[]"},
+        {"role": "tool_result", "content": "Design failed verification.\n- [budget] over"},
+        {"role": "assistant", "content": "fixing it"},
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": "{not json"},
+        {"role": "tool_result", "content": "Invalid input: bad JSON"},
+        # The accepted answer ends the run, so it has no result.
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": "{}"},
+    ]
+    found = rejections(trace)
+    assert [(r.input, r.checks) for r in found] == [
+        ({"notes": []}, ["budget"]),
+        ("{not json", ["invalid_input"]),
+    ]

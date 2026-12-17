@@ -1,0 +1,119 @@
+{
+  "source": "live eval 391aca, robot-arm-4dof, rejected submission 2",
+  "prompt": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+  "budget_usd": 175.0,
+  "tool": "submit_design",
+  "expect": "accept",
+  "checks": [],
+  "rejected_with": [
+    "a note routes power through adafruit-pca9685's rail (\"The PCA9685's V+ servo terminal is left unused because the servos are powered directly from the regulators\"), but no power connection uses that rail; drop power routing from the notes (the power wiring is generated from your power_connections)"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Arduino Uno runs the arm's motion code and sends PWM commands via the PCA9685."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "PCA9685 generates the PWM signals for four MG996R servos; the servos draw power directly from two 5V regulators, two servos each, to stay within regulator current."
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds two 5V 5.5A step-down regulators: one for the Uno, the PCA9685 logic and two servos; one for the other two servos."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-uno-r3",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Requested controller; provides I2C to the servo driver and 5V logic."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 1,
+        "subsystem": "Actuation",
+        "reason": "Generates the four servo PWM signals over I2C with two pins, so logic pins do not drive servos."
+      },
+      {
+        "part_id": "towerpro-mg996r",
+        "quantity": 4,
+        "subsystem": "Actuation",
+        "reason": "Requested high-torque servos for the four arm axes."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "Requested LiPo pack; 7.4V nominal feeds the 5V regulators with headroom."
+      },
+      {
+        "part_id": "pololu-d36v50f5",
+        "quantity": 2,
+        "subsystem": "Power",
+        "reason": "Two 5.5A 5V regulators so the four servos' stall peaks (up to 10A total) are split across two supplies, each under its limit."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d36v50f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 1,
+        "source_output": "VOUT",
+        "load": "arduino-uno-r3",
+        "load_input": "USB / 5V pin (regulated)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 1,
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 1,
+        "source_output": "VOUT",
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 2
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 2,
+        "source_output": "VOUT",
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 2
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "arduino-uno-r3",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c"
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg996r",
+        "interface": "pwm",
+        "quantity": 4
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Catalog parts total about $152.45, under the $175 budget.",
+      "Each MG996R stalls near 2.5A, so each regulator feeds only two servos. Regulator 1 also carries the Uno and PCA9685 logic, which is well within its 5.5A rating.",
+      "The PCA9685's V+ servo terminal is left unused because the servos are powered directly from the regulators; only its signal headers are used.",
+      "Both regulators are fixed 5V, so no output adjustment is needed. Both the Uno and PCA9685 are 5V logic, so no level shifter is needed.",
+      "Buy outside the catalog: a 2S LiPo balance charger with a low-voltage cutoff, XT60 connectors if not on the pack, hookup wire, 100 to 470 uF capacitors across each servo pair's power to absorb stall spikes, and the arm's structure and fasteners.",
+      "Use a USB cable to program the Uno; the PCA9685 address defaults to 0x40."
+    ]
+  }
+}

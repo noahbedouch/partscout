@@ -1,0 +1,149 @@
+{
+  "source": "live eval 3f7aa4, quadruped-12-servo, rejected submission 1",
+  "prompt": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+  "budget_usd": 250.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "power_current"
+  ],
+  "rejected_with": [
+    "pololu-d36v50f5 'VOUT' can supply 5.50A but its loads can draw 8.40A at peak (2.40A typical); biggest: 1x adafruit-pca9685 8.40A. Use a higher-current source, or add more units and split the loads between them with source_unit.",
+    "adafruit-pca9685 'Servo headers (V+ rail)' can supply 5.00A but its loads can draw 8.40A at peak (2.40A typical); biggest: 12x towerpro-mg90s 8.40A. Use a higher-current source, or add more units and split the loads between them with source_unit."
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Raspberry Pi Pico runs the gait logic, reads the front distance sensor, and commands the servo driver over I2C."
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds a 5.5A 5V buck for the servo rail and a 2.5A 5V buck for the logic side."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "12 MG90S metal-gear micro servos (3 per leg) driven by one 16-channel PCA9685 PWM board."
+      },
+      {
+        "name": "Sensing",
+        "purpose": "VL53L0X time-of-flight sensor on the front of the robot for obstacle distance over I2C."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Cheap 3.3V controller with two I2C buses and plenty of I/O for gait control and the sensor."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 1,
+        "subsystem": "Actuation",
+        "reason": "Drives all 12 servos over I2C with two pins, with a dedicated V+ servo rail."
+      },
+      {
+        "part_id": "towerpro-mg90s",
+        "quantity": 12,
+        "subsystem": "Actuation",
+        "reason": "Metal-gear micro servo, sturdier than SG90 for leg joints, and within budget for 12 units."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "7.4V nominal pack gives enough headroom for 5V buck converters and a 55A discharge rating for servo peaks."
+      },
+      {
+        "part_id": "pololu-d36v50f5",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "5.5A 5V regulator for the servo rail, covering typical servo draw of about 2.4A with margin."
+      },
+      {
+        "part_id": "pololu-d24v22f5",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "Separate 5V 2.5A regulator for the Pico and sensor so servo noise and stalls don't brown out the logic."
+      },
+      {
+        "part_id": "adafruit-vl53l0x",
+        "quantity": 1,
+        "subsystem": "Sensing",
+        "reason": "I2C time-of-flight sensor that works from 3.3V with onboard level shifting, avoiding the 5V echo problem of HC-SR04."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d36v50f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d24v22f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d24v22f5",
+        "source_output": "VOUT",
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-vl53l0x",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)"
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg90s",
+        "load_input": "V+"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c"
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-vl53l0x",
+        "interface": "i2c"
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg90s",
+        "interface": "pwm",
+        "quantity": 12
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Wire the servos to the PCA9685 headers 0-11, three per leg (hip, thigh, knee), and use the V+ terminal block for the servo supply. Use 18-22 AWG wire for the servo power runs.",
+      "The LiPo pack needs an external balance charger and a low-voltage cutoff; the pack's XT60 connector is included, but you must supply the charger and an XT60 harness if needed.",
+      "Pico and PCA9685 share I2C; the VL53L0X sits on the other Pico I2C bus or the same bus at its own address, either works.",
+      "Mount the VL53L0X on the front of the chassis facing forward. Its beam is narrow, so aim it at the path ahead.",
+      "Chassis, leg linkages, servo horns, screws and standoffs are not in the catalog and must be sourced separately. Power the Pico over VSYS from the buck; a USB cable can be used for programming.",
+      "The servo rail is fixed at 5V by the Pololu regulator; the PCA9685 V+ range is 4.8-6V, so no output adjustment is needed. Keep total servo stall current in mind: all 12 servos stalling at once can exceed the 5.5A regulator, so stagger motions in firmware."
+    ]
+  }
+}

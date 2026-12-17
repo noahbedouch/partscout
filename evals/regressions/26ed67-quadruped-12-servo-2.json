@@ -1,0 +1,172 @@
+{
+  "source": "live eval 26ed67, quadruped-12-servo, rejected submission 2",
+  "prompt": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+  "budget_usd": 250.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "power_wiring"
+  ],
+  "rejected_with": [
+    "the BOM has 2 adafruit-pca9685; set source_unit (1-2), the unit each comes from, on these power_connections out of it: #8 adafruit-pca9685 'Servo headers (V+ rail)' -> 6x towerpro-mg90s 'V+'; #9 adafruit-pca9685 'Servo headers (V+ rail)' -> 6x towerpro-mg90s 'V+'. One load unit can't draw from two separate supplies."
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "control",
+        "purpose": "Raspberry Pi Pico runs the gait and reads the front distance sensor."
+      },
+      {
+        "name": "power",
+        "purpose": "2S LiPo pack feeds two 5V 5.5A buck regulators for the servo rails and one 5V 2.5A buck for the Pico logic."
+      },
+      {
+        "name": "actuation",
+        "purpose": "12 MG90S metal-gear servos (3 per leg) driven by two PCA9685 16-channel PWM boards, 6 servos each."
+      },
+      {
+        "name": "sensing",
+        "purpose": "VL53L0X time-of-flight sensor on the front of the robot for obstacle distance over I2C."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "control",
+        "reason": "Cheap 3.3V controller with two I2C buses, enough for two PWM boards and the ToF sensor."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 2,
+        "subsystem": "actuation",
+        "reason": "Each board drives 6 servos over I2C with 2 pins; two boards keep each servo rail under 5A peak."
+      },
+      {
+        "part_id": "towerpro-mg90s",
+        "quantity": 12,
+        "subsystem": "actuation",
+        "reason": "Metal-gear micro servo, 3 per leg for 12 joints; sturdier than SG90 for a walking robot."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "power",
+        "reason": "7.4V 2S pack gives enough voltage for both buck regulators and runs the robot untethered."
+      },
+      {
+        "part_id": "pololu-d36v50f5",
+        "quantity": 2,
+        "subsystem": "power",
+        "reason": "5V 5.5A regulator per servo board; covers 6 servos at stall current (about 4.2A peak) with margin."
+      },
+      {
+        "part_id": "pololu-d24v22f5",
+        "quantity": 1,
+        "subsystem": "power",
+        "reason": "5V 2.5A regulator for the Pico's VSYS input, well under the Pico's 5.5V limit."
+      },
+      {
+        "part_id": "adafruit-vl53l0x",
+        "quantity": 1,
+        "subsystem": "sensing",
+        "reason": "I2C time-of-flight sensor at 3.3V logic with onboard level shifting; mounts on the front of the body."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d24v22f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d36v50f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d24v22f5",
+        "source_output": "VOUT",
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-vl53l0x",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 1,
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)",
+        "quantity": 1
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_unit": 2,
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg90s",
+        "load_input": "V+",
+        "quantity": 6
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg90s",
+        "load_input": "V+",
+        "quantity": 6
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c"
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-vl53l0x",
+        "interface": "i2c"
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg90s",
+        "interface": "pwm",
+        "quantity": 6
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg90s",
+        "interface": "pwm",
+        "quantity": 6
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Buy outside the catalog: a 2S LiPo balance charger with low-voltage cutoff, an inline power switch and fuse, silicone or hookup wire, XT60 connectors, servo horns and brackets, and the leg/body chassis.",
+      "Two PCA9685 boards share one I2C bus, so solder the A0 address jumper on one board to give it a different address from the other (default 0x40).",
+      "Each PCA9685 gets its own 5V regulator, so the two servo rails are electrically separate. Keep the V+ terminal blocks wired only to their own regulator.",
+      "Servo channels: 6 servos on board 1 and 6 on board 2. Assign each leg's three joints to the same board where possible so the gait code stays simple.",
+      "Mount the VL53L0X on the front of the body, facing forward, with its window unobstructed.",
+      "Add a bulk capacitor (around 1000 uF) across each servo V+ rail to absorb stall spikes."
+    ]
+  }
+}

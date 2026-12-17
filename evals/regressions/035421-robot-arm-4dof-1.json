@@ -1,0 +1,143 @@
+{
+  "source": "live eval 035421, robot-arm-4dof, rejected submission 1",
+  "prompt": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+  "budget_usd": 175.0,
+  "tool": "submit_design",
+  "expect": "accept",
+  "checks": [],
+  "rejected_with": [
+    "a note describes power on adafruit-pca9685's rail ('Each MG996R has its own dedicated 5V UBEC, so the servos are not driven from the PCA9685 V+ rail'), but no power connection uses that rail; drop power routing from the notes (the power wiring is generated from your power_connections)"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Arduino Uno runs the arm motion code and sends I2C commands to the PWM driver"
+      },
+      {
+        "name": "Actuation",
+        "purpose": "Four MG996R high-torque servos for the four arm axes, driven by PCA9685 PWM channels 0-3"
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds five 5V 3A UBEC converters: one per servo plus one for the Uno and PCA9685 logic"
+      },
+      {
+        "name": "Servo driver",
+        "purpose": "PCA9685 16-channel PWM driver generates servo pulses from the Uno over I2C"
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-uno-r3",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Main controller specified by the project; 5V logic with I2C to the PWM driver."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 1,
+        "subsystem": "Servo driver",
+        "reason": "Offloads PWM generation for four servos to a single I2C device, freeing Uno pins."
+      },
+      {
+        "part_id": "towerpro-mg996r",
+        "quantity": 4,
+        "subsystem": "Actuation",
+        "reason": "The four high-torque servos named in the project."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "LiPo pack specified by the project; 7.4V nominal feeds the UBEC converters."
+      },
+      {
+        "part_id": "adafruit-ubec-5v-3a",
+        "quantity": 5,
+        "subsystem": "Power",
+        "reason": "Four dedicated 5V 3A converters, one per MG996R (2.5A stall each), plus one for the Uno and PCA9685 logic."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "adafruit-ubec-5v-3a",
+        "load_input": "VIN",
+        "quantity": 5
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 1,
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 2,
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 3,
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 4,
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 5,
+        "load": "arduino-uno-r3",
+        "load_input": "USB / 5V pin (regulated)",
+        "quantity": 1
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "source_unit": 5,
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)",
+        "quantity": 1
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "arduino-uno-r3",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c",
+        "quantity": 1
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg996r",
+        "interface": "pwm",
+        "quantity": 4
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Each MG996R has its own dedicated 5V UBEC, so the servos are not driven from the PCA9685 V+ rail. Leave the PCA9685 V+ terminal unconnected.",
+      "Servo signal wires run from PCA9685 channels 0-3 to the four servos. Connect the PCA9685 ground, UBEC grounds, Uno ground and LiPo ground together so the signal reference is common.",
+      "Power the Uno through its 5V input pin from a UBEC, not the barrel jack; the 2S pack's 6.4V empty voltage is below the Uno VIN minimum.",
+      "The LiPo needs a balance charger and a low-voltage cutoff; neither is in the catalog. Buy a balance charger and LiPo-safe storage bag separately.",
+      "Wire, headers, XT60 connector, servo extension leads, the arm chassis and fasteners are not in the catalog and must be sourced separately.",
+      "Use a 1000uF or similar bulk capacitor across each servo's power lines near the servo to handle stall current spikes."
+    ]
+  }
+}

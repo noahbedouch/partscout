@@ -1,0 +1,80 @@
+{
+  "source": "live eval 6eca37, pir-motion-alarm, rejected submission 1",
+  "prompt": "A motion-triggered alarm that uses a PIR sensor and an Arduino Nano, powered by a USB adapter.",
+  "budget_usd": null,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "interface_missing",
+    "signal_wiring"
+  ],
+  "rejected_with": [
+    "hc-sr501-pir doesn't provide gpio",
+    "1 of 1 hc-sr501-pir have no gpio connection (each needs 1); connect them to a part that provides gpio"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "control",
+        "purpose": "Arduino Nano runs the detection logic and drives the alarm output"
+      },
+      {
+        "name": "sensing",
+        "purpose": "HC-SR501 PIR detects motion and signals the Nano on a GPIO pin"
+      },
+      {
+        "name": "power",
+        "purpose": "USB-C 5V wall adapter powers the Nano over its 5V/USB input and the PIR sensor"
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-nano",
+        "quantity": 1,
+        "subsystem": "control",
+        "reason": "Requested controller; 5V logic, 22 GPIO, runs from the 5V USB supply."
+      },
+      {
+        "part_id": "hc-sr501-pir",
+        "quantity": 1,
+        "subsystem": "sensing",
+        "reason": "Requested PIR motion sensor; 4.5-20V supply and 3.3V-high digital output that is safe for the Nano."
+      },
+      {
+        "part_id": "usb-c-5v-3a-psu",
+        "quantity": 1,
+        "subsystem": "power",
+        "reason": "Requested USB adapter; 5.1V at 3A covers the Nano and PIR with ample margin."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "arduino-nano",
+        "load_input": "USB / 5V pin (regulated)"
+      },
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "hc-sr501-pir",
+        "load_input": "VCC"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "hc-sr501-pir",
+        "consumer": "arduino-nano",
+        "interface": "gpio"
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "The catalog has no buzzer, siren, or relay, so the alarm output is not included. Add an active piezo buzzer (or a relay/siren module) from another source and drive it from a free Nano digital pin through a transistor if the load draws more than a few mA.",
+      "The PIR output pin on the HC-SR501 is the signal into a Nano GPIO input; the sensor needs about a 60-second warm-up after power-on before it is reliable.",
+      "Use a USB-C cable to the adapter's plug or a USB-C to 5V breakout; wire and a USB-C cable/breakout are not in the catalog.",
+      "Adjust the HC-SR501 sensitivity and hold-time potentiometers on the board to suit the room.",
+      "Mount the PIR with a clear view of the area; keep it away from heat sources and direct sunlight."
+    ]
+  }
+}

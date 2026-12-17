@@ -1,0 +1,116 @@
+{
+  "source": "live eval c1ac5c, robot-arm-4dof, rejected submission 1",
+  "prompt": "A 4-axis desktop robot arm using four MG996R high-torque servos driven by an Arduino Uno, powered from a LiPo pack. Under $175.",
+  "budget_usd": 175.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "power_current"
+  ],
+  "rejected_with": [
+    "pololu-d36v50f5 'VOUT' can supply 5.50A but its loads can draw 10.21A at peak (2.06A typical); biggest: 1x adafruit-pca9685 10.00A, 1x arduino-uno-r3 200mA, 1x adafruit-pca9685 10mA. Use a higher-current source, or add more units and split the loads between them with source_unit.",
+    "adafruit-pca9685 'Servo headers (V+ rail)' can supply 5.00A but its loads can draw 10.00A at peak (2.00A typical); biggest: 4x towerpro-mg996r 10.00A. Use a higher-current source, or add more units and split the loads between them with source_unit."
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Arduino Uno runs the arm's joint sequencing and sends I2C commands to the servo driver."
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds a 5V 5.5A buck regulator that powers the Uno, the PCA9685 logic, and the servo rail."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "Four MG996R high-torque servos driven by a PCA9685 16-channel PWM driver over I2C."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-uno-r3",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Main controller the maker specified; 5V logic, I2C to the servo driver."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 1,
+        "subsystem": "Actuation",
+        "reason": "Offloads PWM for four servos to the board over just two I2C pins and provides a shared servo V+ rail."
+      },
+      {
+        "part_id": "towerpro-mg996r",
+        "quantity": 4,
+        "subsystem": "Actuation",
+        "reason": "The four high-torque servos the project calls for."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "2S 7.4V LiPo pack as the battery the maker specified; 55A continuous capability for servo surges."
+      },
+      {
+        "part_id": "pololu-d36v50f5",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "Fixed 5V output rated 5.5A, enough headroom for the Uno plus four servos; chosen over the 3A UBEC for stall-current margin."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d36v50f5",
+        "load_input": "VIN"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "load": "arduino-uno-r3",
+        "load_input": "USB / 5V pin (regulated)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)"
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg996r",
+        "load_input": "V+",
+        "quantity": 4
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "arduino-uno-r3",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c"
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg996r",
+        "interface": "pwm",
+        "quantity": 4
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Battery: the 2S LiPo needs a balance charger and a low-voltage cutoff, which are not included in the catalog; buy them separately.",
+      "Wire, headers, and mounting hardware, plus the arm's chassis and brackets, are not in the catalog and must be sourced separately.",
+      "The PCA9685 servo rail is rated for about 5A (estimated). Four MG996Rs can exceed that at stall (about 2.5A each), so add a large bulk capacitor (e.g. 1000 \u00b5F) across the servo rail and keep the arm's motion within normal loads.",
+      "Keep the servo ground common with the Uno and PCA9685 ground.",
+      "Use a 5V logic setting on the PCA9685 VCC from the Uno's 5V; the Uno is 5V logic so no level shifting is needed."
+    ]
+  }
+}

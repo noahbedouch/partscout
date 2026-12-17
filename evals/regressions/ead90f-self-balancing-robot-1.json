@@ -1,0 +1,140 @@
+{
+  "source": "live eval ead90f, self-balancing-robot, rejected submission 1",
+  "prompt": "A two-wheel self-balancing robot that uses an IMU to stay upright, running off a LiPo battery. Budget is $120.",
+  "budget_usd": 120.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "motor_voltage",
+    "signal_wiring"
+  ],
+  "rejected_with": [
+    "voltage too high: adafruit-tt-motor-200rpm is rated 3-6V but gets up to 8.4V through sparkfun-tb6612fng from lipo-2s-2200-25c; power the driver's motor supply from a lower-voltage source or a regulator",
+    "raspberry-pi-pico -> sparkfun-tb6612fng pwm has quantity 2 but the BOM has only 1 sparkfun-tb6612fng; quantity counts units of sparkfun-tb6612fng, not pins (each unit already gets the 2 it requires)",
+    "raspberry-pi-pico -> sparkfun-tb6612fng gpio has quantity 5 but the BOM has only 1 sparkfun-tb6612fng; quantity counts units of sparkfun-tb6612fng, not pins (each unit already gets the 5 it requires)"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Raspberry Pi Pico runs the balance loop: reads the IMU over I2C and commands the motor driver with PWM."
+      },
+      {
+        "name": "Sensing",
+        "purpose": "BNO085 9-DOF IMU with onboard sensor fusion gives tilt angle and rate for balancing."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "TB6612FNG dual H-bridge drives two TT gearmotor wheels from the LiPo pack."
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds the motor driver directly and a 5V UBEC that powers the Pico (VSYS); the Pico 3.3V pin powers the IMU."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Cheap 3.3V dual-core controller with plenty of PWM, GPIO and I2C for the balance loop."
+      },
+      {
+        "part_id": "adafruit-bno085",
+        "quantity": 1,
+        "subsystem": "Sensing",
+        "reason": "Onboard sensor fusion delivers stable orientation, much easier for balancing than raw IMU fusion; 3.3V I2C compatible."
+      },
+      {
+        "part_id": "sparkfun-tb6612fng",
+        "quantity": 1,
+        "subsystem": "Actuation",
+        "reason": "Efficient dual H-bridge with 1.2A continuous per channel and 13.5V motor supply, suits a 2S LiPo and stall spikes."
+      },
+      {
+        "part_id": "adafruit-tt-motor-200rpm",
+        "quantity": 2,
+        "subsystem": "Actuation",
+        "reason": "Common gearmotor for the two wheels; cheap and matched to a light robot base."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "7.4V LiPo pack for motors and the regulator, with enough capacity and C-rating for stall current."
+      },
+      {
+        "part_id": "adafruit-ubec-5v-3a",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "Steps the 2S pack down to a clean 5V at 3A to power the Pico VSYS pin with margin."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "adafruit-ubec-5v-3a",
+        "load_input": "VIN"
+      },
+      {
+        "source": "adafruit-ubec-5v-3a",
+        "source_output": "VOUT",
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      },
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "sparkfun-tb6612fng",
+        "load_input": "VM (motor supply)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "sparkfun-tb6612fng",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-bno085",
+        "load_input": "VIN"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "sparkfun-tb6612fng",
+        "interface": "pwm",
+        "quantity": 2
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "sparkfun-tb6612fng",
+        "interface": "gpio",
+        "quantity": 5
+      },
+      {
+        "provider": "sparkfun-tb6612fng",
+        "consumer": "adafruit-tt-motor-200rpm",
+        "interface": "dc_motor",
+        "quantity": 2
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-bno085",
+        "interface": "i2c"
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Battery: the 2S LiPo needs a balance charger and a low-voltage cutoff (buy separately); add an inline fuse or power switch on the pack lead.",
+      "Chassis, wheels, wire, XT60 connectors, headers, and mounting hardware are not in the catalog; buy them separately.",
+      "TT motors are rated 3-6V but the 2S pack runs 6.4-8.4V. Limit the PWM duty cycle in firmware (or accept higher speed and wear) so the motors are not overdriven.",
+      "TB6612FNG: PWM pins drive PWMA/PWMB speed; use the remaining GPIOs for AIN1, AIN2, BIN1, BIN2 and STBY (tie STBY high in firmware).",
+      "Mount the IMU rigidly and close to the wheel axle, aligned with the balance axis. Keep motor wiring away from the IMU.",
+      "Pico is powered from the 5V UBEC through VSYS; leave USB unplugged while the battery is connected or use a diode-protected USB supply."
+    ]
+  }
+}

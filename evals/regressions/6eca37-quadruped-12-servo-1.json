@@ -1,0 +1,162 @@
+{
+  "source": "live eval 6eca37, quadruped-12-servo, rejected submission 1",
+  "prompt": "A small quadruped walking robot with 3 servos per leg (12 total), battery powered, with a distance sensor on the front. Budget $250.",
+  "budget_usd": 250.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "power_excess",
+    "power_wiring"
+  ],
+  "rejected_with": [
+    "the BOM has 2 adafruit-pca9685; set source_unit (1-2) on each of its power connections so every unit's load can be checked. One load unit can't draw from two separate supplies.",
+    "adafruit-pca9685 input 'V+ (servo rail)' has 4 power feeds for 2 units; feed each unit's input exactly once"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Raspberry Pi Pico runs the gait logic, drives the PWM servo boards and reads the front distance sensor over I2C."
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds two 5V 5.5A buck regulators: one per servo driver board so each rail carries at most 6 servos, with the logic side on the Pico 3V3 output."
+      },
+      {
+        "name": "Actuation",
+        "purpose": "12 MG90S metal-gear micro servos (3 per leg x 4 legs), split 6 and 6 across two PCA9685 16-channel PWM/servo drivers."
+      },
+      {
+        "name": "Sensing",
+        "purpose": "VL53L0X time-of-flight laser distance sensor on the front of the body, on the shared I2C bus."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Cheap 3.3V controller with plenty of I/O, I2C and a 3V3 output that powers the logic side of the servo boards and sensor."
+      },
+      {
+        "part_id": "adafruit-pca9685",
+        "quantity": 2,
+        "subsystem": "Actuation",
+        "reason": "Offloads PWM generation for 12 servos over two I2C pins; two boards so each servo rail carries only 6 servos (4.2 A peak) instead of 8.4 A on one board."
+      },
+      {
+        "part_id": "towerpro-mg90s",
+        "quantity": 12,
+        "subsystem": "Actuation",
+        "reason": "Metal-gear micro servo with enough torque for small quadruped legs, cheaper than the MG996R and within the budget."
+      },
+      {
+        "part_id": "pololu-d36v50f5",
+        "quantity": 2,
+        "subsystem": "Power",
+        "reason": "5V 5.5A buck regulator, one per servo rail; each covers 6 servos at stall (4.2 A) with margin, and takes the 2S pack voltage directly."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "7.4V 2S pack gives a 6.4-8.4V input for the 5V regulators, with 55 A discharge capability for servo stall bursts."
+      },
+      {
+        "part_id": "adafruit-vl53l0x",
+        "quantity": 1,
+        "subsystem": "Sensing",
+        "reason": "I2C time-of-flight distance sensor with onboard level shifting, so it works directly with the 3.3V Pico and needs no extra parts."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "pololu-d36v50f5",
+        "load_input": "VIN",
+        "quantity": 2
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "source_unit": 1,
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "source_unit": 2,
+        "load": "adafruit-pca9685",
+        "load_input": "V+ (servo rail)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-pca9685",
+        "load_input": "VCC (logic)"
+      },
+      {
+        "source": "pololu-d36v50f5",
+        "source_output": "VOUT",
+        "source_unit": 1,
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "adafruit-vl53l0x",
+        "load_input": "VIN"
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg90s",
+        "load_input": "V+",
+        "quantity": 6
+      },
+      {
+        "source": "adafruit-pca9685",
+        "source_output": "Servo headers (V+ rail)",
+        "load": "towerpro-mg90s",
+        "load_input": "V+",
+        "quantity": 6
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-pca9685",
+        "interface": "i2c"
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-vl53l0x",
+        "interface": "i2c"
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg90s",
+        "interface": "pwm",
+        "quantity": 6
+      },
+      {
+        "provider": "adafruit-pca9685",
+        "consumer": "towerpro-mg90s",
+        "interface": "pwm",
+        "quantity": 6
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Buy a 2S LiPo balance charger with a low-voltage cutoff; the pack needs a protected charger and is not included in the catalog cost.",
+      "Servo driver 1 drives servos 1-6 and driver 2 drives servos 7-12; plug each leg's three servos into the two boards so each rail stays under about 4.2 A stall. Use the second PCA9685's address jumper set to a different I2C address (e.g. A0 bridged) so the Pico can address both boards.",
+      "The VL53L0X and both PCA9685 boards share the Pico I2C bus; VL53L0X is at a fixed address and does not conflict with the PCA9685 default address.",
+      "Buy wire (AWG 22 for signals, AWG 18 for power), a chassis/leg brackets for 12 servos, M2/M3 fasteners, and an XT60 connector if the pack lacks one.",
+      "Mount the VL53L0X facing forward on the front of the body so it sees obstacles in the walking direction.",
+      "Servo stall current is high; add a bulk capacitor (e.g. 1000 uF) across each servo rail near the driver to avoid brownouts."
+    ]
+  }
+}

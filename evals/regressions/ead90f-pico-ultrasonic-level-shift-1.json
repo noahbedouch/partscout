@@ -1,0 +1,106 @@
+{
+  "source": "live eval ead90f, pico-ultrasonic-level-shift, rejected submission 1",
+  "prompt": "Read two HC-SR04 ultrasonic distance sensors with a Raspberry Pi Pico, powered from USB.",
+  "budget_usd": null,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "signal_wiring"
+  ],
+  "rejected_with": [
+    "raspberry-pi-pico -> hc-sr04 gpio has quantity 4 but the BOM has only 2 hc-sr04; quantity counts units of hc-sr04, not pins (each unit already gets the 2 it requires)"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "control",
+        "purpose": "Raspberry Pi Pico runs the firmware, triggers both HC-SR04 sensors and times their echo pulses."
+      },
+      {
+        "name": "sensing",
+        "purpose": "Two HC-SR04 ultrasonic distance sensors, each with its own TRIG and ECHO GPIO pair."
+      },
+      {
+        "name": "level_shifting",
+        "purpose": "Translates the 5V ECHO outputs of the sensors down to the Pico's 3.3V logic."
+      },
+      {
+        "name": "power",
+        "purpose": "USB-C 5V supply powers the Pico over USB and supplies 5V to the HC-SR04 VCC pins."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "control",
+        "reason": "Low-cost 3.3V microcontroller with plenty of GPIO for two ultrasonic sensors, powered over USB."
+      },
+      {
+        "part_id": "hc-sr04",
+        "quantity": 2,
+        "subsystem": "sensing",
+        "reason": "Requested ultrasonic distance sensors, 2-400 cm range, each using TRIG and ECHO GPIO."
+      },
+      {
+        "part_id": "sparkfun-logic-level-converter",
+        "quantity": 1,
+        "subsystem": "level_shifting",
+        "reason": "Four-channel bidirectional shifter; two channels translate the 5V ECHO outputs to 3.3V for the Pico. Spare channels are unused."
+      },
+      {
+        "part_id": "usb-c-5v-3a-psu",
+        "quantity": 1,
+        "subsystem": "power",
+        "reason": "5.1V 3A USB-C supply powers the Pico over USB and the 5V sensor VCC rail with ample headroom."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "raspberry-pi-pico",
+        "load_input": "USB (VBUS)"
+      },
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "hc-sr04",
+        "load_input": "VCC"
+      },
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "sparkfun-logic-level-converter",
+        "load_input": "HV (high side reference)"
+      },
+      {
+        "source": "raspberry-pi-pico",
+        "source_output": "3V3(OUT) pin",
+        "load": "sparkfun-logic-level-converter",
+        "load_input": "LV (low side reference)"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "hc-sr04",
+        "interface": "gpio",
+        "quantity": 2
+      },
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "hc-sr04",
+        "interface": "gpio",
+        "quantity": 2
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Level shifting: HC-SR04 ECHO outputs 5V and must go through the bidirectional level shifter (LV side = Pico 3.3V, HV side = 5V) into two Pico GPIO inputs, one per sensor. TRIG inputs can be driven directly from Pico GPIO at 3.3V, since the HC-SR04 accepts 3.3V high trigger pulses; alternatively route them through the shifter's spare channels.",
+      "Use one GPIO pair per sensor (TRIG and ECHO) in firmware, for example GP2/GP3 for sensor 1 and GP4/GP5 for sensor 2, with ECHO on the shifted channels.",
+      "Buy a USB cable matching the Pico's micro-USB port (or USB-C if using a Pico variant with that port) to run from the USB-C supply to the Pico, plus hookup wire, a breadboard or perfboard, and headers for the Pico and sensors.",
+      "Keep the sensors' VCC and the level shifter HV on the same 5V rail as the Pico's USB supply so grounds are common across all parts."
+    ]
+  }
+}

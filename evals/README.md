@@ -36,8 +36,12 @@ check that applies passes:
 | `budget` | the BOM total, recomputed from catalog prices, is within budget. Catalog parts only: items the notes say to buy elsewhere (wire, chassis, chargers) aren't priced, so a real build costs more |
 | `requirements` | the BOM has what the prompt asked for (e.g. 12 servos, a USB supply) |
 
-Each row also records calls, tool calls, rejected submissions, tokens, cost, latency,
-and verifier warnings.
+Each row also records calls, tool calls, tokens, cost, latency, verifier warnings,
+and every final answer the verifier sent back (`rejections`: the checks it failed and
+the message the agent saw). `first_try` is true when the case passed with no rejection
+to recover from. Once every case passes, the first-try rate is the number that still
+moves, so the summary reports it alongside the pass rate, with rejections counted per
+check.
 
 ## Running
 
@@ -60,6 +64,24 @@ billed at the cache-write rate) and stops the run if that would cross `--max-cos
 The SDK doesn't retry, so no call slips past the guard, and any API error stops the
 run, since that call's cost is unknown.
 
+## Replaying past runs
+
+```sh
+uv run python -m evals.replay              # every saved live run in results/
+uv run python -m evals.replay <run dir>    # one run
+```
+
+Free and offline: for each saved live run it prints the first-try count and re-checks
+every rejected answer against the current verifier, marking the ones it would now
+accept. That shows whether a verifier change fixes a false positive without paying
+for a live run. (A rejection that's now accepted could also be a check that got
+weaker; the line says what it was rejected for.)
+
+`regressions/` keeps those rejected answers verbatim, so they survive after the
+gitignored results are deleted. `tests/test_regressions.py` replays each one: the
+`accept` files were false positives that must stay accepted, and the `reject` files
+were real mistakes that must still fail with the same checks.
+
 ## Output
 
 Each run writes `results/<run id>/` (gitignored):
@@ -67,7 +89,7 @@ Each run writes `results/<run id>/` (gitignored):
 - `results.jsonl`: one graded row per case
 - `traces/<case>_rep0.json`: the full conversation, tool calls included
 - `errors.jsonl`: attempts that couldn't be graded (API error, spend guard)
-- `summary.json`: pass rate with a 95% Wilson interval, split by expected outcome and tag, plus cost and tokens
+- `summary.json`: pass rate with a 95% Wilson interval, split by expected outcome and tag; first-try passes and rejections per check; cost and tokens
 
 Live runs also append their summary to `history.jsonl`, which is committed, to
 track scores and spending over time.

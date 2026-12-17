@@ -1,0 +1,78 @@
+{
+  "source": "live eval 26ed67, parking-sensor-array, rejected submission 1",
+  "prompt": "A garage parking aid with four HC-SR04 ultrasonic sensors read by an Arduino Uno, powered by a USB adapter.",
+  "budget_usd": null,
+  "tool": "submit_design",
+  "expect": "accept",
+  "checks": [],
+  "rejected_with": [
+    "a note tells the builder to join power outputs (\"The sensors are powered from the adapter's 5V output in parallel with the Uno\"); each supply only feeds what its power_connections say, so drop power routing from the notes"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Arduino Uno reads four ultrasonic distance sensors and runs the parking-aid logic."
+      },
+      {
+        "name": "Sensing",
+        "purpose": "Four HC-SR04 ultrasonic sensors measure distance to obstacles/vehicle from the garage wall."
+      },
+      {
+        "name": "Power",
+        "purpose": "5V USB wall adapter powers the Uno over USB and supplies the sensors' VCC."
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "arduino-uno-r3",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Requested controller; 5V logic matches the HC-SR04 sensors and provides 20 GPIO for the 8 sensor pins."
+      },
+      {
+        "part_id": "hc-sr04",
+        "quantity": 4,
+        "subsystem": "Sensing",
+        "reason": "Four ultrasonic distance sensors as requested, each on its own TRIG/ECHO pin pair."
+      },
+      {
+        "part_id": "usb-c-5v-3a-psu",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "5.1V 3A USB adapter; powers the Uno over USB and the four sensors (about 60 mA total) with ample headroom."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "arduino-uno-r3",
+        "load_input": "USB / 5V pin (regulated)"
+      },
+      {
+        "source": "usb-c-5v-3a-psu",
+        "source_output": "USB-C 5V",
+        "load": "hc-sr04",
+        "load_input": "VCC",
+        "quantity": 4
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "arduino-uno-r3",
+        "consumer": "hc-sr04",
+        "interface": "gpio",
+        "quantity": 4
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Wiring: assign each HC-SR04 its own TRIG and ECHO digital pin on the Uno (8 pins total). Sensor ECHO outputs 5V, which the Uno accepts directly, so no level shifter is needed.",
+      "Mount the sensors facing the same direction (e.g., across the rear wall or along the bay) and keep the 15 degree cones from overlapping if you want independent readings.",
+      "Cable and hardware to buy separately: a USB-C to USB-B cable to connect the wall adapter to the Uno's USB-B port, plus jumper wires, a breadboard or perfboard, and mounting brackets/enclosure for the sensors.",
+      "The sensors are powered from the adapter's 5V output in parallel with the Uno; the adapter's 3A rating far exceeds the roughly 60 mA sensor draw plus Uno draw.",
+      "Sensors need to be mounted at a height and angle that avoids picking up the floor; add a short software timeout for each echo read."
+    ]
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "source": "live eval 40e687, four-wheel-drive-car, rejected submission 1",
+  "prompt": "A four-wheel-drive rover with four independently driven TT gear motors, battery powered, under $50.",
+  "budget_usd": 50.0,
+  "tool": "submit_design",
+  "expect": "reject",
+  "checks": [
+    "motor_voltage"
+  ],
+  "rejected_with": [
+    "voltage too high: adafruit-tt-motor-200rpm is rated 3-6V but gets up to 8.4V through adafruit-drv8833 from lipo-2s-2200-25c; power the driver's motor supply from a lower-voltage source or a regulator"
+  ],
+  "input": {
+    "subsystems": [
+      {
+        "name": "Control",
+        "purpose": "Raspberry Pi Pico generates PWM for four TT motor channels across two H-bridge drivers"
+      },
+      {
+        "name": "Power",
+        "purpose": "2S LiPo pack feeds motor drivers directly and a 3.3V LDO that powers the Pico"
+      },
+      {
+        "name": "Actuation",
+        "purpose": "Four TT gear motors driven in pairs by two DRV8833 dual H-bridge boards"
+      }
+    ],
+    "bom_lines": [
+      {
+        "part_id": "raspberry-pi-pico",
+        "quantity": 1,
+        "subsystem": "Control",
+        "reason": "Cheapest board with 16 PWM channels, enough for 8 motor PWM inputs with room to spare."
+      },
+      {
+        "part_id": "lipo-2s-2200-25c",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "7.4V pack suits 6V TT motors and the DRV8833 motor supply range (up to 10.8V); only battery option that fits the budget with the motors."
+      },
+      {
+        "part_id": "ams1117-3v3-module",
+        "quantity": 1,
+        "subsystem": "Power",
+        "reason": "Drops the 7.4V pack to 3.3V for the Pico VSYS input at under 800mA, far below the Pico's needs."
+      },
+      {
+        "part_id": "adafruit-drv8833",
+        "quantity": 2,
+        "subsystem": "Actuation",
+        "reason": "Each dual H-bridge drives two TT motors, so two boards cover four motors; 3.3V logic matches the Pico and 1.2A per channel exceeds the 1A motor peak."
+      },
+      {
+        "part_id": "adafruit-tt-motor-200rpm",
+        "quantity": 4,
+        "subsystem": "Actuation",
+        "reason": "Four independently driven TT gear motors as requested."
+      }
+    ],
+    "power_connections": [
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "adafruit-drv8833",
+        "load_input": "VM (motor supply)",
+        "quantity": 2
+      },
+      {
+        "source": "lipo-2s-2200-25c",
+        "source_output": "Pack",
+        "load": "ams1117-3v3-module",
+        "load_input": "VIN"
+      },
+      {
+        "source": "ams1117-3v3-module",
+        "source_output": "VOUT",
+        "load": "raspberry-pi-pico",
+        "load_input": "VSYS pin"
+      }
+    ],
+    "signal_connections": [
+      {
+        "provider": "raspberry-pi-pico",
+        "consumer": "adafruit-drv8833",
+        "interface": "pwm",
+        "quantity": 2
+      },
+      {
+        "provider": "adafruit-drv8833",
+        "consumer": "adafruit-tt-motor-200rpm",
+        "interface": "dc_motor",
+        "quantity": 4
+      }
+    ],
+    "output_settings": [],
+    "notes": [
+      "Motors are wired to the DRV8833 outputs: each board drives two motors (left pair and right pair in a 4WD layout). Connect the Pico PWM pins to each board's four PWM inputs (two per motor channel for direction and speed).",
+      "Pico 3.3V logic is compatible with the DRV8833 inputs; no level shifters needed.",
+      "Add a power switch in the battery lead and a fuse if desired.",
+      "Buy outside the catalog: chassis with four TT motor mounts, wheels, a 2S LiPo balance charger with a low-voltage cutoff, a battery holder/leads (XT60 connector on the pack), jumper wires or a breadboard/perfboard, and header pins for the Pico.",
+      "The 2S LiPo must be charged only with a balance charger; the AMS1117 regulator has limited headroom, so keep the Pico's load to logic-level tasks."
+    ]
+  }
+}
