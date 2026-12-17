@@ -17,6 +17,13 @@ part that has them to give, are there enough level-shifter channels for the link
 between 3.3V and 5V logic, and is it within budget. Any failure goes back to the agent as a specific error, and
 it revises until the design passes or it reports that the catalog can't do it.
 
+![PartScout designing a 4-servo robot arm: the parts list, the verification result, and the generated power wiring](assets/demo.gif)
+
+*A 4-axis robot arm request on Claude Haiku. The agent splits the four MG996R servos
+across two 5.5A regulators (5A peak stall each) and powers the Uno from a separate
+UBEC; the power wiring at the bottom is generated from the checked design. The wait
+for the agent is sped up 8x.*
+
 ## How it works
 
 ```mermaid
