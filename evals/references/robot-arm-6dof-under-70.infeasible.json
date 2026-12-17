@@ -1,0 +1,18 @@
+{
+  "reason": "over_budget",
+  "explanation": "Six MG996R servos ($60), a LiPo pack ($20) and the cheapest controller ($4) cost $84, over $70.",
+  "minimum_parts": [
+    {
+      "part_id": "towerpro-mg996r",
+      "quantity": 6
+    },
+    {
+      "part_id": "lipo-2s-2200-25c",
+      "quantity": 1
+    },
+    {
+      "part_id": "raspberry-pi-pico",
+      "quantity": 1
+    }
+  ]
+}

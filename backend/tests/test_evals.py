@@ -266,6 +266,8 @@ def test_select_cases_rejects_unknown_filters() -> None:
         "printer-under-15",
         "quadruped-mg996r-under-60",
         "pir-buzzer-alarm",
+        "oled-desk-clock",
+        "robot-arm-6dof-under-70",
     ]
 
 

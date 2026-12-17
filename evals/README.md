@@ -5,9 +5,9 @@ This folder holds the test projects; the runner lives in `backend/evals/`.
 
 ## Cases
 
-`cases.json` has 16 projects: 13 that the catalog can satisfy (`expect: "design"`)
-and 3 that it can't (`expect: "no_design"`): two far over budget, and one that needs a
-buzzer the catalog doesn't carry. A PIR motion project is on each side: a people counter
+`cases.json` has 23 projects: 18 that the catalog can satisfy (`expect: "design"`)
+and 5 that it can't (`expect: "no_design"`): three far over budget, and two that need
+a part the catalog doesn't carry (a buzzer, a display). A PIR motion project is on each side: a people counter
 that needs no output device, and an alarm that names a buzzer. (One earlier case asked
 for an "alarm" without naming a sounder, so a design and a not-in-catalog report were
 both defensible; live runs flipped between them.)
@@ -20,6 +20,20 @@ They cover mobile robots (DC motors, batteries), servo builds that need split po
 rails (quadruped, robot arm), steppers, wall-powered sensor projects, a 3.3V/5V
 level-shifting trap, a tight budget, and a sensor whose 5.0V limit rules out the
 5.25V USB rail.
+
+Seven harder cases were added once every live run scored 16/16, each aimed at a
+mistake seen in traces or a check the old cases never reached. Each one's obvious
+wrong answer fails verification:
+
+| case | trap |
+|---|---|
+| `esp32-ultrasonic-array` | 8 signal lines need two 4-channel level shifters, and the ESP32 has no 3.3V pin for their low side, so it needs a regulator |
+| `camera-slider` | one 12V adapter can't carry the stepper plus a buck for the servo and Uno (2.22A against 2A), so it takes two supplies |
+| `robot-arm-6dof` | six MG996Rs stall at 15A: three 5.5A regulators at two servos each, assigned with `source_unit` |
+| `wifi-logger-under-32` | the ESP32 puts it $1.95 over budget (and its 5V rail is too high for the BME280); the Pico W fits |
+| `metal-gearmotor-rover` | four motors need two dual drivers, and the Pico needs a buck from the 2S pack |
+| `oled-desk-clock` | not in catalog: there's no display |
+| `robot-arm-6dof-under-70` | over budget: six MG996Rs and a LiPo alone cost $80 |
 
 ## Grading
 
@@ -48,8 +62,8 @@ check.
 From `backend/`:
 
 ```sh
-uv run python -m evals.run                 # oracle: replays references, should be 16/16
-uv run python -m evals.run --mode null     # null: never answers, should be 0/16
+uv run python -m evals.run                 # oracle: replays references, should be 23/23
+uv run python -m evals.run --mode null     # null: never answers, should be 0/23
 uv run python -m evals.run --mode live --max-cost 0.25   # real model calls, costs money
 ```
 

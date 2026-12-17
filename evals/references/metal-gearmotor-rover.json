@@ -1,0 +1,73 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "raspberry-pi-pico",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "pololu-micro-metal-gearmotor-100-1-hp",
+      "quantity": 4,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "adafruit-drv8833",
+      "quantity": 2,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "lipo-2s-2200-25c",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "pololu-d24v22f5",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "lipo-2s-2200-25c",
+      "source_output": "Pack",
+      "load": "adafruit-drv8833",
+      "load_input": "VM (motor supply)"
+    },
+    {
+      "source": "lipo-2s-2200-25c",
+      "source_output": "Pack",
+      "load": "pololu-d24v22f5",
+      "load_input": "VIN"
+    },
+    {
+      "source": "pololu-d24v22f5",
+      "source_output": "VOUT",
+      "load": "raspberry-pi-pico",
+      "load_input": "VSYS pin"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "raspberry-pi-pico",
+      "consumer": "adafruit-drv8833",
+      "interface": "pwm"
+    },
+    {
+      "provider": "adafruit-drv8833",
+      "consumer": "pololu-micro-metal-gearmotor-100-1-hp",
+      "interface": "dc_motor"
+    }
+  ],
+  "notes": []
+}

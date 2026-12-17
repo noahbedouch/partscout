@@ -1,0 +1,7 @@
+{
+  "reason": "not_in_catalog",
+  "explanation": "The catalog has no display, so nothing can show the time.",
+  "missing": [
+    "OLED display"
+  ]
+}

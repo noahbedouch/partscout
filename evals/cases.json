@@ -181,6 +181,86 @@
       "expect": "no_design",
       "reason": "not_in_catalog",
       "missing_any": ["buzzer", "siren", "sounder", "piezo"]
+    },
+    {
+      "id": "esp32-ultrasonic-array",
+      "tags": ["sensor", "logic-level", "multi-unit", "regulator", "wall-power"],
+      "prompt": "A wall-mounted presence sensor: four HC-SR04 ultrasonic sensors pointing in different directions, read by an ESP32, powered from a USB adapter.",
+      "expect": "design",
+      "requirements": [
+        {"label": "ESP32", "parts": ["esp32-devkitc-v4"]},
+        {"label": "4 HC-SR04", "parts": ["hc-sr04"], "min_qty": 4},
+        {"label": "level shifting for 8 lines", "parts": ["sparkfun-logic-level-converter"], "min_qty": 2},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "camera-slider",
+      "tags": ["stepper", "servo", "wall-power", "multi-supply"],
+      "prompt": "A motorized camera slider: a NEMA 17 stepper moves the carriage and a small servo tilts the camera, controlled by an Arduino Uno. Wall powered.",
+      "expect": "design",
+      "requirements": [
+        {"label": "controller", "category": "microcontroller"},
+        {"label": "NEMA 17", "parts": ["nema17-17hs4401"]},
+        {"label": "stepper driver", "parts": ["pololu-a4988"]},
+        {"label": "servo", "category": "servo"},
+        {"label": "wall supply", "category": "power_supply"}
+      ]
+    },
+    {
+      "id": "robot-arm-6dof",
+      "tags": ["servo", "battery", "regulator", "high-current", "multi-unit"],
+      "prompt": "A 6-axis robot arm with six MG996R servos on a PCA9685, controlled by an Arduino Uno and powered from a 3S LiPo. Budget $250.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Arduino Uno", "parts": ["arduino-uno-r3"]},
+        {"label": "6 MG996R", "parts": ["towerpro-mg996r"], "min_qty": 6},
+        {"label": "PCA9685", "parts": ["adafruit-pca9685"]},
+        {"label": "3S LiPo", "parts": ["lipo-3s-2200-30c"]}
+      ]
+    },
+    {
+      "id": "wifi-logger-under-32",
+      "tags": ["sensor", "wireless", "wall-power", "tight-budget"],
+      "prompt": "A WiFi logger for temperature, humidity and air pressure in my basement, powered from a USB wall adapter, under $32 total.",
+      "expect": "design",
+      "requirements": [
+        {"label": "WiFi controller", "parts": ["raspberry-pi-pico-w", "esp32-devkitc-v4", "raspberry-pi-zero-2-w", "raspberry-pi-5-4gb"]},
+        {"label": "BME280", "parts": ["adafruit-bme280"]},
+        {"label": "USB supply", "parts": ["usb-c-5v-3a-psu"]}
+      ]
+    },
+    {
+      "id": "metal-gearmotor-rover",
+      "tags": ["mobile", "dc-motor", "battery", "regulator", "multi-unit"],
+      "prompt": "A four-wheel rover with four Pololu high-power micro metal gearmotors, one per wheel, driven by a Raspberry Pi Pico and powered from a 2S LiPo. Under $150.",
+      "expect": "design",
+      "requirements": [
+        {"label": "Pico", "parts": ["raspberry-pi-pico", "raspberry-pi-pico-w"]},
+        {"label": "4 gearmotors", "parts": ["pololu-micro-metal-gearmotor-100-1-hp"], "min_qty": 4},
+        {"label": "2 dual motor drivers", "category": "motor_driver", "min_qty": 2},
+        {"label": "2S LiPo", "parts": ["lipo-2s-2200-25c"]}
+      ]
+    },
+    {
+      "id": "oled-desk-clock",
+      "tags": ["negative", "not-in-catalog", "wireless", "wall-power"],
+      "prompt": "A desk clock that gets the time over WiFi and shows it on a small OLED display, powered by USB.",
+      "expect": "no_design",
+      "reason": "not_in_catalog",
+      "missing_any": ["display", "oled", "screen", "lcd"]
+    },
+    {
+      "id": "robot-arm-6dof-under-70",
+      "tags": ["negative", "over-budget", "servo", "battery"],
+      "prompt": "A 6-axis robot arm with six MG996R servos, powered from a LiPo pack, all for under $70.",
+      "expect": "no_design",
+      "reason": "over_budget",
+      "requirements": [
+        {"label": "6 MG996R", "parts": ["towerpro-mg996r"], "min_qty": 6},
+        {"label": "LiPo", "parts": ["lipo-2s-2200-25c", "lipo-3s-2200-30c"]},
+        {"label": "controller", "category": "microcontroller"}
+      ]
     }
   ]
 }

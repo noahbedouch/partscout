@@ -1,0 +1,80 @@
+{
+  "subsystems": [
+    {
+      "name": "main",
+      "purpose": "everything"
+    }
+  ],
+  "bom_lines": [
+    {
+      "part_id": "esp32-devkitc-v4",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "hc-sr04",
+      "quantity": 4,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "sparkfun-logic-level-converter",
+      "quantity": 2,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "ams1117-3v3-module",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    },
+    {
+      "part_id": "usb-c-5v-3a-psu",
+      "quantity": 1,
+      "subsystem": "main",
+      "reason": "test"
+    }
+  ],
+  "power_connections": [
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "esp32-devkitc-v4",
+      "load_input": "USB / 5V pin"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "hc-sr04",
+      "load_input": "VCC"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "ams1117-3v3-module",
+      "load_input": "VIN"
+    },
+    {
+      "source": "ams1117-3v3-module",
+      "source_output": "VOUT",
+      "load": "sparkfun-logic-level-converter",
+      "load_input": "LV (low side reference)"
+    },
+    {
+      "source": "usb-c-5v-3a-psu",
+      "source_output": "USB-C 5V",
+      "load": "sparkfun-logic-level-converter",
+      "load_input": "HV (high side reference)"
+    }
+  ],
+  "signal_connections": [
+    {
+      "provider": "esp32-devkitc-v4",
+      "consumer": "hc-sr04",
+      "interface": "gpio"
+    }
+  ],
+  "notes": []
+}
