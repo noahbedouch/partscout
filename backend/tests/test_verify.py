@@ -837,6 +837,11 @@ def test_note_routing_through_an_unused_rail_is_an_error(catalog: Catalog) -> No
         "Servo power comes straight from the regulators, not the PCA9685 V+ terminal, so "
         "leave the PCA9685 V+ terminal block empty.",
         "The servos are powered from the bucks, not from the PCA9685 servo rail.",
+        # Verbatim from live eval 035421, where it got a correct design rejected.
+        "Each MG996R has its own dedicated 5V UBEC, so the servos are not driven from the "
+        "PCA9685 V+ rail",
+        "Servo current is not drawn from the PCA9685 V+ terminal.",
+        "The servos are not supplied by the PCA9685 V+ rail.",
     ],
 )
 def test_note_saying_an_unused_rail_is_unused_is_fine(catalog: Catalog, note: str) -> None:
@@ -885,6 +890,20 @@ def test_rail_mention_after_not_with_more_words_still_routes(catalog: Catalog) -
     # "not only ... but the V+ terminal": the rail fragment isn't a negated mention.
     sub = quadruped(2)
     sub["notes"] = ["Power comes not from the Pico but through the PCA9685 V+ terminal."]
+    errors, _ = check(sub, catalog)
+    assert any("no power connection uses that rail" in e.message for e in errors)
+
+
+def test_not_driven_from_the_rail_contradicts_a_used_rail(catalog: Catalog) -> None:
+    sub = rail_quad(2)
+    sub["notes"] = ["The servos are not driven from the PCA9685 V+ rail."]
+    errors, _ = check(sub, catalog)
+    assert any("your power connections do use that rail" in e.message for e in errors)
+
+
+def test_not_driven_directly_still_routes_through_the_rail(catalog: Catalog) -> None:
+    sub = quadruped(2)
+    sub["notes"] = ["The servos are not driven directly; they run off the PCA9685 V+ terminal."]
     errors, _ = check(sub, catalog)
     assert any("no power connection uses that rail" in e.message for e in errors)
 

@@ -83,10 +83,12 @@ RAIL_WORDS = re.compile(
 RAIL_UNUSED = re.compile(
     r"\b(?:unused|unconnected|disconnected|unpowered|empty)\b"
     # "not powered directly" says the opposite: power does go through the rail.
-    r"|\bnot\s+(?:be\s+)?(?:used|connected|wired|powered|fed)\b(?!\s+(?:directly|straight))"
+    r"|\bnot\s+(?:be\s+)?(?:used|connected|wired|powered|fed|driven|supplied|sourced|drawn"
+    r"|taken|routed)\b(?!\s+(?:directly|straight))"
     r"|\b(?:nothing|no\s+(?:wires?|power|supply|connection))\b[^.;]*?"
     r"\b(?:to|on|into|connects?|connected|goes)\b"
-    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via)\b"
+    # "the servos are not driven from the V+ rail", "not taken from the terminal".
+    r"|\bnot\s+(?:\w+\s+){0,2}?(?:through|via|from)\b"
     # "straight from the regulators, not the V+ terminal": a fragment that is only a
     # negated mention of the rail ("not (from) the ...").
     r"|^\s*(?:and\s+|but\s+)?not\s+(?:from\s+|on\s+|to\s+)?(?:the|its|a|any)\b"
