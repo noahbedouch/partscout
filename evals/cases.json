@@ -200,7 +200,7 @@
       "prompt": "A motorized camera slider: a NEMA 17 stepper moves the carriage and a small servo tilts the camera, controlled by an Arduino Uno. Wall powered.",
       "expect": "design",
       "requirements": [
-        {"label": "controller", "category": "microcontroller"},
+        {"label": "Arduino Uno", "parts": ["arduino-uno-r3"]},
         {"label": "NEMA 17", "parts": ["nema17-17hs4401"]},
         {"label": "stepper driver", "parts": ["pololu-a4988"]},
         {"label": "servo", "category": "servo"},

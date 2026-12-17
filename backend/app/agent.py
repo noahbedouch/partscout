@@ -12,6 +12,7 @@ tries again inside the same loop.
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any, Protocol, cast
 
 import anthropic
@@ -121,7 +122,11 @@ def run_design(
     catalog: Catalog,
     client: LLMClient | None = None,
     model: str | None = None,
+    on_rejection: Callable[[str, Any, str], None] | None = None,
 ) -> DesignResult:
+    """on_rejection(tool, input, message) is called for every final answer the verifier
+    sends back, as it happens, including in the turn a run ends on (the eval runner
+    counts them)."""
     client = client or default_client()
     model = model or settings.anthropic_model
     budget = request.budget_usd or infer_budget(request.prompt)
@@ -190,6 +195,8 @@ def run_design(
                 else:
                     stats.rejected_submissions += 1
                     turn_rejections.add(outcome.content)
+                    if on_rejection is not None:
+                        on_rejection(block.name, block.input, outcome.content)
             results.append(
                 {
                     "type": "tool_result",

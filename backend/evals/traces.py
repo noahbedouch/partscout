@@ -1,8 +1,13 @@
 """Reading saved traces: which final answers the verifier sent back, and why.
 
 A trace lists each model turn's tool calls, then their results in the same order. The
-run ends on an accepted final answer, whose result never makes it into the trace, so
-every submit_design or report_infeasible call that has a result was rejected.
+results of the turn a run ends on never make it into the trace, so every
+submit_design or report_infeasible call that has a result was rejected, and the run's
+last final-tool call without one is the answer it ended on.
+
+That makes a trace miss rejections in the last turn: a rejected answer sent alongside
+the accepted one, or the turn a stalled run gave up on. New runs record rejections as
+the agent makes them (evals.run); this is only for re-reading saved runs.
 """
 
 import json
@@ -31,7 +36,16 @@ class Rejection:
         return [check for check, _ in found] or ["invalid_input"]
 
 
-def rejections(trace: list[dict[str, Any]]) -> list[Rejection]:
+def _input(raw: str) -> dict[str, Any] | str:
+    try:
+        parsed: dict[str, Any] = json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
+    return parsed
+
+
+def _walk(trace: list[dict[str, Any]]) -> tuple[list[Rejection], list[tuple[str, str]]]:
+    """The rejected final answers, and the last turn's calls that have no result."""
     out: list[Rejection] = []
     pending: list[tuple[str, str]] = []  # (tool name, input text) awaiting a result
     after_results = False
@@ -47,12 +61,19 @@ def rejections(trace: list[dict[str, Any]]) -> list[Rejection]:
             after_results = True
             name, raw = pending.pop(0)
             if name in FINAL_TOOLS:
-                try:
-                    parsed: dict[str, Any] | str = json.loads(raw)
-                except json.JSONDecodeError:
-                    parsed = raw
-                out.append(Rejection(name, parsed, str(turn.get("content", ""))))
-    return out
+                out.append(Rejection(name, _input(raw), str(turn.get("content", ""))))
+    return out, [] if after_results else pending
+
+
+def rejections(trace: list[dict[str, Any]]) -> list[Rejection]:
+    return _walk(trace)[0]
+
+
+def final_calls(trace: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any] | str]]:
+    """The final-tool calls of the turn the run ended on, in order: (tool, input). The
+    agent kept one of them (evals.replay picks it the same way); empty if the run ended
+    without one (the iteration cap, a refusal)."""
+    return [(name, _input(raw)) for name, raw in _walk(trace)[1] if name in FINAL_TOOLS]
 
 
 def rejection_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:

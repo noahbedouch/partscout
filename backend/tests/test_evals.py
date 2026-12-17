@@ -16,8 +16,9 @@ from evals import run as run_module
 from evals.cases import Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
 from evals.grade import grade
+from evals.replay import replay_run
 from evals.run import main, run_suite, select_cases, summarize, wilson_interval
-from evals.traces import rejections
+from evals.traces import final_calls, rejections
 from tests.fakes import FakeClient, FakeResponse, FakeUsage, text, tool_call
 
 CASES = load_cases()
@@ -428,3 +429,72 @@ def test_rejections_pair_results_with_their_calls() -> None:
         ({"notes": []}, ["budget"]),
         ("{not json", ["invalid_input"]),
     ]
+
+
+def test_a_rejection_in_the_accepted_turn_still_counts(catalog: Catalog, tmp_path: Path) -> None:
+    case = BY_ID["robot-car-basic"]
+    ref = load_reference(case.id)
+    assert ref is not None
+    client = FakeClient([FakeResponse([tool_call(SUBMIT_DESIGN, {}, "a"), tool_call(*ref, "b")])])
+    (row,) = run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0))).rows
+    assert row["grade"]["pass"] == 1.0 and row["first_try"] is False
+    assert row["rejected_submissions"] == 1 and len(row["rejections"]) == 1
+
+
+def test_a_stalled_run_counts_every_rejection(catalog: Catalog, tmp_path: Path) -> None:
+    case = BY_ID["robot-car-basic"]
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, {}, "a")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, {}, "b")]),
+        ]
+    )
+    (row,) = run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0))).rows
+    assert row["failure_kind"] == "stalled"
+    assert row["rejected_submissions"] == 2 and len(row["rejections"]) == 2
+
+
+def test_final_calls_are_the_last_turns_calls_without_results() -> None:
+    trace = [
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": '{"a": 1}'},
+        {"role": "tool_result", "content": "Design failed verification."},
+        {"role": "tool_call", "name": "search_parts", "content": "{}"},
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": '{"b": 2}'},
+        {"role": "tool_call", "name": SUBMIT_DESIGN, "content": '{"c": 3}'},
+    ]
+    assert final_calls(trace) == [(SUBMIT_DESIGN, {"b": 2}), (SUBMIT_DESIGN, {"c": 3})]
+    assert final_calls(trace[:2]) == []
+
+
+def test_replay_keeps_the_accepted_design_from_a_mixed_last_turn(
+    catalog: Catalog, tmp_path: Path
+) -> None:
+    # A valid design then a bad one in the same turn: the agent keeps the valid one,
+    # and both the run and the replay count the bad one as a rejection.
+    case = BY_ID["robot-car-basic"]
+    ref = load_reference(case.id)
+    assert ref is not None
+    client = FakeClient([FakeResponse([tool_call(*ref, "a"), tool_call(SUBMIT_DESIGN, {}, "b")])])
+    (row,) = run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0))).rows
+    assert row["grade"]["pass"] == 1.0 and row["rejected_submissions"] == 1
+    lines: list[str] = []
+    out = replay_run(tmp_path / "run", catalog, echo=lines.append)
+    assert out["now_passed"] == 1 and out["rejected_submissions"] == 1
+    assert "still rejected [invalid_input]" in lines[0]
+
+
+def test_replay_regrades_the_accepted_answer(catalog: Catalog, tmp_path: Path) -> None:
+    case = BY_ID["robot-car-basic"]
+    ref = load_reference(case.id)
+    assert ref is not None
+    client = FakeClient(
+        [
+            FakeResponse([tool_call(SUBMIT_DESIGN, {}, "a")]),
+            FakeResponse([tool_call(*ref, "b")]),
+        ]
+    )
+    run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0)))
+    lines: list[str] = []
+    out = replay_run(tmp_path / "run", catalog, echo=lines.append)
+    assert out["now_passed"] == 1 and out["rejected_submissions"] == 1
+    assert "recorded 1/1 passed; current code 1/1" in lines[-1]

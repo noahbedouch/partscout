@@ -85,11 +85,14 @@ uv run python -m evals.replay              # every saved live run in results/
 uv run python -m evals.replay <run dir>    # one run
 ```
 
-Free and offline: for each saved live run it prints the first-try count and re-checks
-every rejected answer against the current verifier, marking the ones it would now
-accept. That shows whether a verifier change fixes a false positive without paying
-for a live run. (A rejection that's now accepted could also be a check that got
-weaker; the line says what it was rejected for.)
+Free and offline: for each saved live run it prints the score recorded at the time
+next to the score the current code gives the same final answers, and re-checks every
+rejected answer against the current verifier, marking the ones it would now accept.
+That shows whether a verifier change fixes a false positive without paying for a live
+run. (A rejection that's now accepted could also be a check that got weaker; the line
+says what it was rejected for.) Saved traces don't include the results of a run's
+last turn, so replay misses a rejected answer sent alongside the accepted one; live
+runs record rejections as the agent makes them, so their own counts are complete.
 
 `regressions/` keeps those rejected answers verbatim, so they survive after the
 gitignored results are deleted. `tests/test_regressions.py` replays each one: the

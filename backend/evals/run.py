@@ -33,7 +33,7 @@ from app.models import DesignRequest, DesignResult
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient, cost_usd
 from evals.grade import grade
-from evals.traces import rejection_summary, rejections
+from evals.traces import Rejection, rejection_summary
 
 # USD per million tokens (input, output), first-party API. Live runs refuse a model
 # that isn't listed, since the spend guard can't work without a price.
@@ -79,9 +79,17 @@ def run_case(
     request = DesignRequest(prompt=case.prompt, budget_usd=case.budget_usd)
     result: DesignResult | None = None
     failure: str | None = None
+    # Recorded as the agent rejects them: the trace lacks the turn a run ends on.
+    rejected: list[dict[str, Any]] = []
+
+    def record(tool: str, tool_input: Any, message: str) -> None:
+        checks = Rejection(tool, tool_input, message).checks
+        # The input too, so evals.replay can re-check it against later code.
+        rejected.append({"tool": tool, "checks": checks, "message": message, "input": tool_input})
+
     started = time.perf_counter()
     try:
-        result = run_design(request, catalog, client=recorder, model=model)
+        result = run_design(request, catalog, client=recorder, model=model, on_rejection=record)
     except AgentError as e:
         failure = e.kind
     except (anthropic.APIError, BudgetExhausted) as e:
@@ -106,10 +114,6 @@ def run_case(
     report = result.infeasible if result else None
     g = grade(case, design, catalog, failure, report)
     cost = cost_usd(recorder.usage, ledger.price)
-    trace = recorder.trace()
-    rejected = [
-        {"tool": r.tool, "checks": r.checks, "message": r.message} for r in rejections(trace)
-    ]
     row: dict[str, Any] = {
         "prompt_id": case.id,
         "prompt": case.prompt,
@@ -123,7 +127,7 @@ def run_case(
         "model": model,
         "iterations": recorder.calls,
         "tool_calls": result.stats.tool_calls if result else None,
-        "rejected_submissions": result.stats.rejected_submissions if result else None,
+        "rejected_submissions": len(rejected),
         # Passed on its first final answer, with no verifier rejection to recover from.
         "first_try": bool(g.passed and not rejected),
         "rejections": rejected,
@@ -137,7 +141,7 @@ def run_case(
         "warnings": len(design.warnings) if design else None,
         "infeasible": report.model_dump() if report else None,
     }
-    return CaseOutcome(row, None, trace, cost)
+    return CaseOutcome(row, None, recorder.trace(), cost)
 
 
 def _append(path: Path, record: dict[str, Any]) -> None:
