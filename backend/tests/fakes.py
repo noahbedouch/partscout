@@ -1,31 +1,13 @@
-"""A scripted stand-in for the Anthropic client, so agent tests run offline and free."""
+"""A scripted stand-in for the Anthropic client, so agent tests run offline and free.
 
-from dataclasses import dataclass, field
+The response classes are the evals' offline ones (evals.clients), re-exported here.
+"""
+
 from typing import Any
 
+from evals.clients import FakeBlock, FakeResponse, FakeUsage
 
-@dataclass
-class FakeUsage:
-    input_tokens: int = 100
-    output_tokens: int = 50
-    cache_read_input_tokens: int = 0
-    cache_creation_input_tokens: int = 0
-
-
-@dataclass
-class FakeBlock:
-    type: str
-    id: str = ""
-    name: str = ""
-    input: dict[str, Any] = field(default_factory=dict)
-    text: str = ""
-
-
-@dataclass
-class FakeResponse:
-    content: list[FakeBlock]
-    stop_reason: str = "tool_use"
-    usage: FakeUsage = field(default_factory=FakeUsage)
+__all__ = ["FakeBlock", "FakeClient", "FakeResponse", "FakeUsage", "text", "tool_call"]
 
 
 def tool_call(name: str, tool_input: dict[str, Any], call_id: str = "call_1") -> FakeBlock:
@@ -50,9 +32,7 @@ class _FakeMessages:
 
 
 class FakeClient:
-    def __init__(self, responses: list[FakeResponse]) -> None:
-        self._messages = _FakeMessages(responses)
+    """Answers each model call with the next scripted response; one call too many fails."""
 
-    @property
-    def messages(self) -> _FakeMessages:
-        return self._messages
+    def __init__(self, responses: list[FakeResponse]) -> None:
+        self.messages = _FakeMessages(responses)

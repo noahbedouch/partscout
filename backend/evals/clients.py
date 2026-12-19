@@ -17,17 +17,21 @@ from typing import Any
 from app.agent import LLMClient
 from app.pricing import cost_usd, usage_of, worst_case_usd
 
+# Stand-ins for the SDK's response objects, for clients that run offline: the scripted
+# ones here and the tests' fakes (tests/fakes.py).
+
 
 @dataclass
-class _Usage:
-    input_tokens: int = 0
-    output_tokens: int = 0
+class FakeUsage:
+    # Nonzero by default, so tests that total tokens have something to add up.
+    input_tokens: int = 100
+    output_tokens: int = 50
     cache_read_input_tokens: int = 0
     cache_creation_input_tokens: int = 0
 
 
 @dataclass
-class _Block:
+class FakeBlock:
     type: str
     id: str = ""
     name: str = ""
@@ -36,10 +40,10 @@ class _Block:
 
 
 @dataclass
-class _Response:
-    content: list[_Block]
-    stop_reason: str
-    usage: _Usage = field(default_factory=_Usage)
+class FakeResponse:
+    content: list[FakeBlock]
+    stop_reason: str = "tool_use"
+    usage: FakeUsage = field(default_factory=FakeUsage)
 
 
 class _ScriptedMessages:
@@ -47,24 +51,23 @@ class _ScriptedMessages:
         self._call = call
         self._calls = 0
 
-    def create(self, **kwargs: Any) -> _Response:
+    def create(self, **kwargs: Any) -> FakeResponse:
         self._calls += 1
+        # A scripted reply costs nothing, so it reports no tokens.
+        usage = FakeUsage(input_tokens=0, output_tokens=0)
         if self._call is None:
-            return _Response([_Block(type="text", text="I can't build this.")], "end_turn")
+            reply = FakeBlock(type="text", text="I can't build this.")
+            return FakeResponse([reply], "end_turn", usage)
         name, tool_input = self._call
-        block = _Block(type="tool_use", id=f"call_{self._calls}", name=name, input=tool_input)
-        return _Response([block], "tool_use")
+        block = FakeBlock(type="tool_use", id=f"call_{self._calls}", name=name, input=tool_input)
+        return FakeResponse([block], "tool_use", usage)
 
 
 class ScriptedClient:
     """Makes the tool call `call` (name, input) every turn, or only replies with text."""
 
     def __init__(self, call: tuple[str, dict[str, Any]] | None) -> None:
-        self._messages = _ScriptedMessages(call)
-
-    @property
-    def messages(self) -> _ScriptedMessages:
-        return self._messages
+        self.messages = _ScriptedMessages(call)
 
 
 class BudgetExhausted(Exception):
@@ -129,7 +132,7 @@ class RecordingClient:
     call against the run's Ledger when one is given."""
 
     def __init__(self, inner: LLMClient, ledger: Ledger | None = None) -> None:
-        self._messages = _RecordingMessages(inner, self)
+        self.messages = _RecordingMessages(inner, self)
         self.ledger = ledger
         self.last_request: dict[str, Any] | None = None
         self.last_response: Any = None
@@ -144,10 +147,6 @@ class RecordingClient:
             self.usage[k] += v
         if self.ledger is not None:
             self.ledger.charge(usage)
-
-    @property
-    def messages(self) -> _RecordingMessages:
-        return self._messages
 
     def trace(self) -> list[dict[str, Any]]:
         """The whole conversation as role/content turns (the eval report trace format)."""
