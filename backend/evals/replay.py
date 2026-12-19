@@ -16,6 +16,7 @@ first-try count can be high for old runs; runs recorded since then store their o
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -61,29 +62,39 @@ def regrade(case: Case, trace: list[dict[str, Any]], catalog: Catalog) -> bool:
     return grade(case, design, catalog, "rejected", report).passed
 
 
-def replay_run(run_dir: Path, catalog: Catalog, echo: Any = print) -> dict[str, Any]:
+def row_rejections(row: dict[str, Any], trace: list[dict[str, Any]]) -> list[Rejection]:
+    """The final answers the verifier sent back during a row's case."""
+    if row.get("rejections") is not None:
+        # Recorded during the run, so complete (traces miss the last turn's).
+        return [Rejection(r["tool"], r.get("input", ""), r["message"]) for r in row["rejections"]]
+    # Rows from before runs recorded rejections lack the field: read them from the trace,
+    # and fill it in so rejection_summary can count this row like a newer one.
+    found = rejections(trace)
+    row["rejections"] = [{"tool": r.tool, "checks": r.checks} for r in found]
+    return found
+
+
+def replay_run(
+    run_dir: Path,
+    catalog: Catalog,
+    cases: dict[str, Case],
+    echo: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    """Re-grades one saved run and re-checks its rejections; cases are keyed by id."""
     rows = load_results(run_dir)
-    cases = {c.id: c for c in load_cases()}
     now_accepted = 0
     now_passed = 0
     gone: list[str] = []
     for row in rows:
         trace = load_trace(run_dir, row["prompt_id"])
-        if row.get("rejections") is not None:
-            # Recorded during the run, so complete (traces miss the last turn's).
-            found = [
-                Rejection(r["tool"], r.get("input", ""), r["message"]) for r in row["rejections"]
-            ]
-        else:
-            found = rejections(trace)
-            row["rejections"] = [{"tool": r.tool, "checks": r.checks} for r in found]
+        found = row_rejections(row, trace)
         case = cases.get(row["prompt_id"])
         if case is None:
             gone.append(row["prompt_id"])
         else:
             now_passed += regrade(case, trace, catalog)
+        budget = case.effective_budget if case else row.get("budget_usd")
         for i, rej in enumerate(found, 1):
-            budget = case.effective_budget if case else row.get("budget_usd")
             still = recheck(rej, catalog, row["prompt"], budget)
             now_accepted += not still
             first = ISSUE_LINE.search(rej.message)
@@ -115,8 +126,9 @@ def main(argv: list[str] | None = None) -> int:
         print("no saved live runs in evals/results")
         return 1
     catalog = MemoryCatalog.from_json(settings.catalog_path)
+    cases = {c.id: c for c in load_cases()}
     for run in runs:
-        replay_run(run, catalog)
+        replay_run(run, catalog, cases)
     return 0
 
 

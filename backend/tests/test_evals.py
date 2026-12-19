@@ -490,7 +490,7 @@ def test_replay_keeps_the_accepted_design_from_a_mixed_last_turn(
     (row,) = run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0))).rows
     assert row["grade"]["pass"] == 1.0 and row["rejected_submissions"] == 1
     lines: list[str] = []
-    out = replay_run(tmp_path / "run", catalog, echo=lines.append)
+    out = replay_run(tmp_path / "run", catalog, BY_ID, echo=lines.append)
     assert out["now_passed"] == 1 and out["rejected_submissions"] == 1
     assert "still rejected [invalid_input]" in lines[0]
 
@@ -507,7 +507,7 @@ def test_replay_regrades_the_accepted_answer(catalog: Catalog, tmp_path: Path) -
     )
     run([case], catalog, tmp_path, lambda c: client, Ledger((0, 0)))
     lines: list[str] = []
-    out = replay_run(tmp_path / "run", catalog, echo=lines.append)
+    out = replay_run(tmp_path / "run", catalog, BY_ID, echo=lines.append)
     assert out["now_passed"] == 1 and out["rejected_submissions"] == 1
     assert "recorded 1/1 passed; current code 1/1" in lines[-1]
 
