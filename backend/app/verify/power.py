@@ -273,7 +273,10 @@ class PowerChecker:
 
     def _check_settings_in_use(self) -> None:
         pending = {(e.source.id, e.output.name) for e in self.unassigned}
-        for key in self.settings:
+        # Sorted, not in the order the design lists its settings: the agent stops a run
+        # whose rejection repeats the last one word for word, so the same mistakes must
+        # read the same however the model orders them.
+        for key in sorted(self.settings):
             pid, out_name, unit = key
             if key in self.by_output or (pid, out_name) in pending:
                 continue  # in use, or its loads are there waiting on a source_unit
@@ -549,8 +552,6 @@ class PowerChecker:
         # A switching regulator converts power; linear regulators and board power pins
         # pass current straight through.
         switching = str(s.attributes.get("topology", "")) in SWITCHING
-        if switching:
-            efficiency = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
         for out in s.power_outputs:
             if out.fed_by is not None:
                 # A pass-through output's load comes through the input that feeds it.
@@ -559,8 +560,11 @@ class PowerChecker:
             elif own:
                 downstream = self.output_load(part, out, unit, path)
                 if switching:
+                    # Read only when an output converts power: a part with an unparsable
+                    # efficiency that feeds nothing must not fail the whole check.
+                    pct = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100))
                     v_out = self.output_v.get((part.id, out.name, unit), out.max_v)
-                    draw.add(downstream, v_out / (v_in * efficiency))
+                    draw.add(downstream, v_out / (v_in * pct / 100))
                 else:
                     draw.add(downstream)
         if motor_input(part, inp):

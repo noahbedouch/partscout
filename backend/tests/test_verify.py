@@ -3,30 +3,21 @@ from typing import Any
 import pytest
 
 from app.catalog import MemoryCatalog
-from app.models import Design, Interface, InterfaceType, Issue, PowerStep
+from app.models import Interface, InterfaceType, Issue, PowerStep
 from app.verify import infer_budget, split_issues, verify, verify_design
-from app.verify.context import Context
 from app.verify.power import PowerChecker
-from tests.designs import line, power, quadruped, robot_car, signal, submission
-
-
-def build(sub: dict[str, Any], catalog: MemoryCatalog) -> Design:
-    total = sum(
-        catalog.get(b["part_id"]).price_usd * b["quantity"]  # type: ignore[union-attr]
-        for b in sub["bom_lines"]
-    )
-    return Design.model_validate({**sub, "project": "test", "total_cost_usd": round(total, 2)})
+from tests.designs import line, power, priced, quadruped, robot_car, signal, submission
 
 
 def check(
     sub: dict[str, Any], catalog: MemoryCatalog, budget: float | None = None
 ) -> tuple[list[Issue], list[Issue]]:
-    return split_issues(verify_design(build(sub, catalog), catalog, budget))
+    return split_issues(verify_design(priced(sub, catalog), catalog, budget))
 
 
 def steps_for(sub: dict[str, Any], catalog: MemoryCatalog) -> list[PowerStep]:
     """The power wiring steps an accepted design gets."""
-    return verify(build(sub, catalog), catalog, None).steps()
+    return verify(priced(sub, catalog), catalog, None).steps()
 
 
 def checks(issues: list[Issue]) -> set[str]:
@@ -41,11 +32,8 @@ def has(issues: list[Issue], *texts: str, check: str | None = None) -> bool:
 
 
 def checker_for(sub: dict[str, Any], catalog: MemoryCatalog) -> PowerChecker:
-    """A power checker with the wiring resolved and output voltages known, to read loads."""
-    checker = PowerChecker(Context.build(build(sub, catalog), catalog))
-    checker.resolve_edges()
-    checker.check_voltages()
-    return checker
+    """The completed power checker for a design, to read the loads it computed."""
+    return verify(priced(sub, catalog), catalog, None).power
 
 
 def with_specs(catalog: MemoryCatalog, part_id: str, **updates: Any) -> MemoryCatalog:
@@ -220,6 +208,27 @@ def test_output_setting_for_an_unused_output_is_an_error(catalog: MemoryCatalog)
     )
     errors, _ = check(sub, catalog)
     assert has(errors, "feeds nothing")
+
+
+def test_unused_settings_are_reported_the_same_in_any_order(catalog: MemoryCatalog) -> None:
+    """The agent treats a word-for-word repeat of its last rejection as a stall, so the
+    same mistakes must produce the same text however the settings are ordered."""
+    sub = buck_car(None)
+    sub["power_connections"] = [
+        c for c in sub["power_connections"] if c["source"] != "lm2596-buck-module"
+    ] + [power("lipo-2s-2200-25c", "Pack", "raspberry-pi-pico", "VSYS pin")]
+    sub["bom_lines"][-1] = line("lm2596-buck-module", 3)
+    settings = [
+        {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 5, "unit": u}
+        for u in (3, 1, 2)
+    ]
+    messages = []
+    for order in (settings, settings[::-1]):
+        sub["output_settings"] = order
+        errors, _ = check(sub, catalog)
+        messages.append([e.message for e in errors if "feeds nothing" in e.message])
+    assert len(messages[0]) == 3
+    assert messages[0] == messages[1]
 
 
 def test_headroom_uses_an_upstream_regulators_setting(catalog: MemoryCatalog) -> None:
@@ -1027,7 +1036,7 @@ def test_duplicate_signal_rows_merge_into_one(catalog: MemoryCatalog) -> None:
             signal("adafruit-drv8833", "adafruit-tt-motor-200rpm", "dc_motor", 2),
         ]
     )
-    design = build(sub, catalog)
+    design = priced(sub, catalog)
     assert [(c.provider, c.consumer, c.quantity) for c in design.signal_connections] == [
         ("raspberry-pi-pico", "adafruit-drv8833", 2),
         ("adafruit-drv8833", "adafruit-tt-motor-200rpm", 4),
@@ -1043,7 +1052,7 @@ def test_partial_duplicate_rows_sum(catalog: MemoryCatalog) -> None:
     sub["signal_connections"] = [
         c for c in sub["signal_connections"] if c["consumer"] != "towerpro-mg90s"
     ] + [signal("adafruit-pca9685", "towerpro-mg90s", "pwm", 5)] * 2
-    design = build(sub, catalog)
+    design = priced(sub, catalog)
     (servo_row,) = [c for c in design.signal_connections if c.consumer == "towerpro-mg90s"]
     assert servo_row.quantity == 10
     errors, _ = check(sub, catalog)
@@ -1054,7 +1063,7 @@ def test_repeated_all_units_row_counts_once(catalog: MemoryCatalog) -> None:
     sub = quadruped(2)
     sub["signal_connections"].append(dict(sub["signal_connections"][-1]))
     before = len(quadruped(2)["signal_connections"])
-    assert len(build(sub, catalog).signal_connections) == before
+    assert len(priced(sub, catalog).signal_connections) == before
     errors, _ = check(sub, catalog)
     assert errors == []
 

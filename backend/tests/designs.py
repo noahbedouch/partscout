@@ -2,6 +2,9 @@
 
 from typing import Any
 
+from app.catalog import Catalog
+from app.models import Design
+
 
 def line(part_id: str, quantity: int = 1, subsystem: str = "main") -> dict[str, Any]:
     return {"part_id": part_id, "quantity": quantity, "subsystem": subsystem, "reason": "test"}
@@ -121,3 +124,13 @@ def draft(submission: dict[str, Any]) -> dict[str, Any]:
         "output_settings": submission.get("output_settings", []),
         "signal_connections": submission.get("signal_connections", []),
     }
+
+
+def priced(sub: dict[str, Any], catalog: Catalog, project: str = "test") -> Design:
+    """A submission as the Design submit_design would accept, with its catalog total."""
+    total = 0.0
+    for b in sub["bom_lines"]:
+        part = catalog.get(b["part_id"])
+        assert part is not None, b["part_id"]
+        total += part.price_usd * b["quantity"]
+    return Design.model_validate({**sub, "project": project, "total_cost_usd": round(total, 2)})

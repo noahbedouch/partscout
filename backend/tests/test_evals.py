@@ -23,6 +23,7 @@ from evals.grade import grade
 from evals.replay import regrade, replay_run
 from evals.run import SuiteResult, main, run_suite, select_cases, summarize, wilson_interval
 from evals.traces import accepted_final_answers, final_calls, rejections
+from tests.designs import priced
 from tests.fakes import FakeClient, FakeResponse, FakeUsage, text, tool_call
 
 CASES = load_cases()
@@ -42,8 +43,7 @@ def reference(case_id: str) -> tuple[str, dict[str, Any]]:
 def reference_design(case: Case, catalog: Catalog) -> Design:
     tool, ref = reference(case.id)
     assert tool == SUBMIT_DESIGN
-    total = sum(catalog.get(b["part_id"]).price_usd * b["quantity"] for b in ref["bom_lines"])  # type: ignore[union-attr]
-    return Design.model_validate({**ref, "project": case.prompt, "total_cost_usd": round(total, 2)})
+    return priced(ref, catalog, case.prompt)
 
 
 def report(*parts: tuple[str, int], reason: str = "over_budget") -> Infeasibility:
