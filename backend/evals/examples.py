@@ -34,6 +34,16 @@ EXAMPLES = [
 ]
 
 
+def parts_used(result: DesignResult) -> set[str]:
+    """The catalog part ids an example shows: its BOM, or its report's minimum parts."""
+    used: set[str] = set()
+    if result.design:
+        used |= {b.part_id for b in result.design.bom_lines}
+    if result.infeasible:
+        used |= {p.part_id for p in result.infeasible.minimum_parts}
+    return used
+
+
 def _stats(row: dict[str, Any]) -> RunStats:
     """The run's stats for a case, from its results row."""
     usage = row["usage"]
@@ -65,10 +75,7 @@ def build(run_dir: Path, catalog: Catalog) -> dict[str, Any]:
         result = DesignResult(
             design=outcome.design, infeasible=outcome.infeasible, stats=_stats(row)
         )
-        if result.design:
-            used |= {b.part_id for b in result.design.bom_lines}
-        if result.infeasible:
-            used |= {p.part_id for p in result.infeasible.minimum_parts}
+        used |= parts_used(result)
         dumped = result.model_dump(mode="json")
         examples.append({"id": case_id, "label": label, "prompt": case.prompt, "result": dumped})
     found = [p for pid in sorted(used) if (p := catalog.get(pid)) is not None]

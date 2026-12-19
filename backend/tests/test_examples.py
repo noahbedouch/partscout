@@ -11,7 +11,7 @@ from app.verify import verify_design
 from evals import examples
 from evals.cases import load_cases, load_reference
 from evals.clients import Ledger
-from evals.examples import OUT_PATH
+from evals.examples import OUT_PATH, parts_used
 from evals.run import run_suite
 from tests.fakes import FakeClient, FakeResponse, tool_call
 
@@ -38,12 +38,7 @@ def test_saved_examples_bundle_their_parts(catalog: Catalog) -> None:
     bundled = {p["id"] for p in DATA["parts"]}
     for example in DATA["examples"]:
         result = DesignResult.model_validate(example["result"])
-        used = (
-            {b.part_id for b in result.design.bom_lines}
-            if result.design
-            else {p.part_id for p in result.infeasible.minimum_parts}  # type: ignore[union-attr]
-        )
-        assert used <= bundled
+        assert parts_used(result) <= bundled
 
 
 @pytest.mark.parametrize("design_first", [True, False], ids=["design-first", "report-first"])
