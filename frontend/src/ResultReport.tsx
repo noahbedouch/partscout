@@ -1,4 +1,4 @@
-import type { Design, DesignResult, Infeasibility, Part, RunStats } from './api'
+import type { BOMLine, Design, DesignResult, Infeasibility, Part, PowerStep, RunStats } from './api'
 import { formatAmps, formatUsd, plural } from './format'
 
 // Matches the verifier's ESTIMATE_MARGIN: a peak above this share of an estimated limit
@@ -146,17 +146,33 @@ function DesignReport({
   )
 }
 
+// Loads whose units are split across several supplies on the same input (e.g. 6 + 6
+// servos on V+). A part with two separate inputs (logic and motor) isn't split.
+// Returns part ids in the order their first repeat appears.
+function splitLoads(steps: PowerStep[]): string[] {
+  const seen = new Set<string>()
+  const split = new Set<string>()
+  for (const step of steps) {
+    for (const load of step.loads) {
+      const key = JSON.stringify([load.part_id, load.input])
+      if (seen.has(key)) split.add(load.part_id)
+      seen.add(key)
+    }
+  }
+  return [...split]
+}
+
+// Total units of each part across the BOM lines (a part can be on several).
+function quantitiesById(lines: BOMLine[]): Map<string, number> {
+  const quantities = new Map<string, number>()
+  for (const line of lines) {
+    quantities.set(line.part_id, (quantities.get(line.part_id) ?? 0) + line.quantity)
+  }
+  return quantities
+}
+
 function PowerWiring({ design, name }: { design: Design; name: PartName }) {
-  // Loads whose units are split across several supplies on the same input (e.g. 6 + 6
-  // servos on V+). A part with two separate inputs (logic and motor) isn't split.
-  const splitLoads = [
-    ...new Set(
-      design.power_steps
-        .flatMap((s) => s.loads.map((l) => `${l.part_id}\u0000${l.input}`))
-        .filter((key, i, all) => all.indexOf(key) !== i)
-        .map((key) => key.split('\u0000')[0]),
-    ),
-  ]
+  const split = splitLoads(design.power_steps)
   return (
     <>
       <h3>Power wiring</h3>
@@ -185,9 +201,9 @@ function PowerWiring({ design, name }: { design: Design; name: PartName }) {
           </li>
         ))}
       </ul>
-      {splitLoads.length > 0 && (
+      {split.length > 0 && (
         <p className="notice">
-          {splitLoads.map(name).join(', ')} {plural(splitLoads.length, 'is', 'are')} split
+          {split.map(name).join(', ')} {plural(split.length, 'is', 'are')} split
           across supplies. Wire each group only to the supply listed for it. A group listed
           under a board's header rail plugs into that board; the others must stay off it.
         </p>
@@ -197,6 +213,7 @@ function PowerWiring({ design, name }: { design: Design; name: PartName }) {
 }
 
 function SignalWiring({ design, name }: { design: Design; name: PartName }) {
+  const onBom = quantitiesById(design.bom_lines)
   return (
     <>
       <h3>Signal wiring</h3>
@@ -207,11 +224,7 @@ function SignalWiring({ design, name }: { design: Design; name: PartName }) {
       <ul className="wiring">
         {design.signal_connections.map((c) => {
           // No quantity means every unit of the consumer on the BOM.
-          const units =
-            c.quantity ??
-            design.bom_lines
-              .filter((line) => line.part_id === c.consumer)
-              .reduce((sum, line) => sum + line.quantity, 0)
+          const units = c.quantity ?? onBom.get(c.consumer) ?? 0
           return (
             <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
               <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
