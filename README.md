@@ -126,9 +126,21 @@ Details: [`evals/README.md`](evals/README.md).
 
 Working end to end: type a project in the UI, get a verified parts list or an
 explanation of why it can't be built. The catalog is 42 hand-entered parts with
-structured specs. The catalog can also be served from Postgres (set `DATABASE_URL`),
-with indexed filters and the same search results as the JSON catalog. Not done yet:
-semantic search with pgvector.
+structured specs.
+
+The catalog can also be served from Postgres (set `DATABASE_URL`). Filters are
+indexed columns, keyword search runs over a trigram index, and a parity test checks
+that both backends return the same parts in the same order across 126 searches.
+Benchmarked at 100,000 synthetic parts (`python -m app.catalog.bench`, local Docker):
+
+| | Median |
+|---|---|
+| Keyword, category, price and interface searches (20 results) | 2–7 ms |
+| Slowest search measured (`time of flight`, ~4,800 matches sorted by price) | 14 ms |
+| Lookup by id, uncached | 1.6 ms |
+| Full load, or reload with prune | 52 s, 59 s |
+
+Not done yet: semantic search with pgvector.
 
 ## Deployment
 
@@ -158,8 +170,10 @@ backend/    FastAPI app (Python 3.12): models, catalog, agent, tools, verifier; 
 frontend/   React 19 + TypeScript (Vite)
 catalog/    seed_parts.json: the parts catalog with structured specs
 evals/      eval cases, reference answers, regressions, run history
-infra/      deployment (planned)
 ```
+
+Deployment is configured by `render.yaml` (API) and `netlify.toml` (frontend) at the
+repo root.
 
 ## Running locally (Windows, PowerShell)
 
