@@ -15,7 +15,7 @@ import pytest
 from app.catalog import Catalog
 from app.tools import execute_tool
 from evals.cases import EVALS_DIR
-from evals.traces import ISSUE_LINE
+from evals.traces import checks_from_message
 
 REGRESSIONS = sorted((EVALS_DIR / "regressions").glob("*.json"))
 
@@ -35,5 +35,4 @@ def test_past_rejection(catalog: Catalog, path: Path) -> None:
         assert accepted, outcome.content
         return
     assert not accepted
-    checks = sorted({c for c, _ in ISSUE_LINE.findall(outcome.content)}) or ["invalid_input"]
-    assert checks == rec["checks"], outcome.content
+    assert sorted(set(checks_from_message(outcome.content))) == rec["checks"], outcome.content

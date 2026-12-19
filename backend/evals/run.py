@@ -34,7 +34,7 @@ from app.pricing import PRICES, cost_usd
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
-from evals.traces import Rejection, rejection_summary
+from evals.traces import checks_from_message, rejection_summary
 
 RESULTS_DIR = EVALS_DIR / "results"
 HISTORY_PATH = EVALS_DIR / "history.jsonl"
@@ -78,7 +78,7 @@ def run_case(
     rejected: list[dict[str, Any]] = []
 
     def record(tool: str, tool_input: Any, message: str) -> None:
-        checks = Rejection(tool, tool_input, message).checks
+        checks = checks_from_message(message)
         # The input too, so evals.replay can re-check it against later code.
         rejected.append({"tool": tool, "checks": checks, "message": message, "input": tool_input})
 

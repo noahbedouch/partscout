@@ -26,7 +26,14 @@ from app.tools import execute_tool
 from evals.cases import Case, load_cases
 from evals.grade import grade
 from evals.run import RESULTS_DIR
-from evals.traces import ISSUE_LINE, Rejection, final_calls, rejection_summary, rejections
+from evals.traces import (
+    ISSUE_LINE,
+    Rejection,
+    checks_from_message,
+    final_calls,
+    rejection_summary,
+    rejections,
+)
 
 
 def recheck(rej: Rejection, catalog: Catalog, prompt: str, budget: float | None) -> list[str]:
@@ -36,7 +43,7 @@ def recheck(rej: Rejection, catalog: Catalog, prompt: str, budget: float | None)
     outcome = execute_tool(rej.tool, rej.input, catalog, project=prompt, budget_usd=budget)
     if outcome.design is not None or outcome.infeasible is not None:
         return []
-    return [check for check, _ in ISSUE_LINE.findall(outcome.content)] or ["invalid_input"]
+    return checks_from_message(outcome.content)
 
 
 def regrade(case: Case, trace: list[dict[str, Any]], catalog: Catalog) -> bool:

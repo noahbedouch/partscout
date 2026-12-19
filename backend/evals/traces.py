@@ -22,6 +22,13 @@ from app.tools import FINAL_TOOLS
 ISSUE_LINE = re.compile(r"^- \[(\w+)\] (.*)$", re.MULTILINE)
 
 
+def checks_from_message(message: str) -> list[str]:
+    """The verifier checks a rejection message names, one per error, in order. A
+    rejection with no verifier errors (bad JSON, a schema problem) counts as
+    'invalid_input'."""
+    return [check for check, _ in ISSUE_LINE.findall(message)] or ["invalid_input"]
+
+
 @dataclass
 class Rejection:
     tool: str
@@ -30,10 +37,7 @@ class Rejection:
 
     @property
     def checks(self) -> list[str]:
-        """The verifier checks named in the message, one per error. A rejection with no
-        verifier errors (bad JSON, a schema problem) counts as 'invalid_input'."""
-        found = ISSUE_LINE.findall(self.message)
-        return [check for check, _ in found] or ["invalid_input"]
+        return checks_from_message(self.message)
 
 
 def _input(raw: str) -> dict[str, Any] | str:
