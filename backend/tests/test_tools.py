@@ -15,7 +15,8 @@ from app.tools import (
     execute_tool,
     supply_line,
 )
-from tests.designs import draft, quadruped, robot_car
+from evals.cases import REFERENCES_DIR
+from tests.designs import draft, power, quadruped, robot_car, signal
 
 PROJECT = "a small robot car"
 
@@ -278,30 +279,17 @@ def test_check_power_flags_unset_adjustable_output(catalog: Catalog) -> None:
     sub["power_connections"] = [
         c for c in sub["power_connections"] if c["load"] != "raspberry-pi-pico"
     ] + [
-        {
-            "source": "samsung-18650-25r",
-            "source_output": "Cell",
-            "load": "lm2596-buck-module",
-            "load_input": "IN+",
-        },
-        {
-            "source": "lm2596-buck-module",
-            "source_output": "OUT+ (adjustable)",
-            "load": "raspberry-pi-pico",
-            "load_input": "VSYS pin",
-        },
+        power("samsung-18650-25r", "Cell", "lm2596-buck-module", "IN+"),
+        power("lm2596-buck-module", "OUT+ (adjustable)", "raspberry-pi-pico", "VSYS pin"),
     ]
     out = run(CHECK_POWER, sub, catalog)
     assert "[output_setting]" in out.content
     assert "lm2596-buck-module 'OUT+ (adjustable)' at not set" in out.content
 
 
-REFERENCES = Path(__file__).resolve().parents[2] / "evals" / "references"
-
-
 @pytest.mark.parametrize(
     "path",
-    sorted(p for p in REFERENCES.glob("*.json") if not p.name.endswith(".infeasible.json")),
+    sorted(p for p in REFERENCES_DIR.glob("*.json") if not p.name.endswith(".infeasible.json")),
     ids=lambda p: p.stem,
 )
 def test_check_power_agrees_with_submit_on_reference_designs(path: Path, catalog: Catalog) -> None:
@@ -323,21 +311,24 @@ def test_check_power_counts_motor_current(catalog: Catalog) -> None:
     assert "- samsung-18650-25r 'Cell' at 2.5-4.2V: 2.10A / 20.00A" in out.content
 
 
-def test_check_power_flags_motors_without_a_driver_link(catalog: Catalog) -> None:
+@pytest.mark.parametrize(
+    "motor_link",
+    [
+        None,  # no driver -> motor link at all
+        # A dc_motor link from the battery adds no motor current, so it isn't coverage.
+        signal("samsung-18650-25r", "adafruit-tt-motor-200rpm", "dc_motor"),
+    ],
+    ids=["missing", "from-a-non-driver"],
+)
+def test_check_power_flags_motors_without_a_driver_link(
+    catalog: Catalog, motor_link: dict[str, Any] | None
+) -> None:
     sub = draft(robot_car())
-    sub["signal_connections"] = []
+    sub["signal_connections"] = [
+        s for s in sub["signal_connections"] if s["interface"] != "dc_motor"
+    ] + ([motor_link] if motor_link else [])
     out = run(CHECK_POWER, sub, catalog)
     assert "Power check: 1 error" in out.content
-    assert "[motor_link] 2 of 2 adafruit-tt-motor-200rpm have no driver link" in out.content
-
-
-def test_check_power_ignores_motor_links_from_non_drivers(catalog: Catalog) -> None:
-    """A dc_motor link from the battery adds no motor current, so it isn't coverage."""
-    sub = draft(robot_car())
-    for s in sub["signal_connections"]:
-        if s["interface"] == "dc_motor":
-            s["provider"] = "samsung-18650-25r"
-    out = run(CHECK_POWER, sub, catalog)
     assert "[motor_link] 2 of 2 adafruit-tt-motor-200rpm have no driver link" in out.content
 
 

@@ -52,7 +52,8 @@ def submission(
 
 
 def robot_car() -> dict[str, Any]:
-    """Pico + DRV8833 + two TT motors on one 18650 cell. Passes (with a stall warning)."""
+    """Pico + DRV8833 + two TT motors on one 18650 cell. Passes, with two warnings about
+    the cell sagging near empty: the DRV8833 may cut out and the motors may stall."""
     return submission(
         [
             line("raspberry-pi-pico"),

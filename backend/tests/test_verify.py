@@ -33,6 +33,29 @@ def checks(issues: list[Issue]) -> set[str]:
     return {i.check for i in issues}
 
 
+def has(issues: list[Issue], *texts: str, check: str | None = None) -> bool:
+    """Is there an issue whose message contains every one of `texts` (from `check`)?"""
+    return any(
+        (check is None or i.check == check) and all(t in i.message for t in texts) for i in issues
+    )
+
+
+def checker_for(sub: dict[str, Any], catalog: MemoryCatalog) -> PowerChecker:
+    """A power checker with the wiring resolved and output voltages known, to read loads."""
+    checker = PowerChecker(Context.build(build(sub, catalog), catalog))
+    checker.resolve_edges()
+    checker.check_voltages()
+    return checker
+
+
+def with_specs(catalog: MemoryCatalog, part_id: str, **updates: Any) -> MemoryCatalog:
+    """The catalog with some of one part's specs replaced."""
+    part = catalog.get(part_id)
+    assert part is not None
+    patched = part.model_copy(update={"specs": part.specs.model_copy(update=updates)})
+    return MemoryCatalog([patched if p.id == part_id else p for p in catalog.all()])
+
+
 # ---- whole designs ---------------------------------------------------------------
 
 
@@ -71,10 +94,8 @@ def test_motor_voltage_is_checked_without_a_driver_current_rating(catalog: Memor
         for k, v in drv.specs.attributes.items()
         if k not in ("max_current_per_channel_ma", "peak_current_per_channel_ma")
     }
-    unrated = drv.model_copy(update={"specs": drv.specs.model_copy(update={"attributes": attrs})})
-    parts = [unrated if p.id == drv.id else p for p in catalog.all()]
-    errors, _ = check(lipo_car(), MemoryCatalog(parts))
-    assert any(e.check == "motor_voltage" for e in errors)
+    errors, _ = check(lipo_car(), with_specs(catalog, drv.id, attributes=attrs))
+    assert "motor_voltage" in checks(errors)
 
 
 def test_quadruped_overloads_single_regulator(catalog: MemoryCatalog) -> None:
@@ -106,7 +127,7 @@ def test_unpowered_part(catalog: MemoryCatalog) -> None:
     sub = robot_car()
     sub["power_connections"].pop(0)  # nothing powers the Pico
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_missing" and "raspberry-pi-pico" in e.message for e in errors)
+    assert has(errors, "raspberry-pi-pico", check="power_missing")
 
 
 def test_multi_rail_part_needs_every_input(catalog: MemoryCatalog) -> None:
@@ -134,10 +155,7 @@ def test_unknown_output_name_lists_valid_names(catalog: MemoryCatalog) -> None:
 
 
 def test_regulator_input_current_accounts_for_voltage_step_down(catalog: MemoryCatalog) -> None:
-    ctx = Context.build(build(quadruped(2), catalog), catalog)
-    checker = PowerChecker(ctx)
-    checker.resolve_edges()
-    checker.check_voltages()
+    checker = checker_for(quadruped(2), catalog)
     lipo = catalog.get("lipo-2s-2200-25c")
     assert lipo is not None
     battery_load = checker.output_load(lipo, lipo.specs.power_outputs[0], 1, frozenset())
@@ -178,18 +196,18 @@ def test_output_setting_is_the_voltage_checked(catalog: MemoryCatalog) -> None:
     errors, warnings = check(buck_car(5.0), catalog)
     assert errors == []
     # 5.0V + 1.5V dropout = 6.5V: fine at 7.4V nominal, short when the 2S pack hits 6.4V.
-    assert any("drops below 5V" in w.message for w in warnings)
+    assert has(warnings, "drops below 5V")
 
 
 def test_output_setting_outside_load_range_is_an_error(catalog: MemoryCatalog) -> None:
     errors, _ = check(buck_car(6.0), catalog)
-    assert any("voltage too high" in e.message and "set to 6V" in e.message for e in errors)
+    assert has(errors, "voltage too high", "set to 6V")
 
 
 def test_output_setting_needs_dropout_headroom(catalog: MemoryCatalog) -> None:
     # 3.3V + 1.5V dropout = 4.8V, more than a 3.6V Li-ion cell gives.
     errors, _ = check(buck_car(3.3, battery="samsung-18650-25r"), catalog)
-    assert any("can't output 3.3V" in e.message for e in errors)
+    assert has(errors, "can't output 3.3V")
 
 
 def test_output_setting_for_an_unused_output_is_an_error(catalog: MemoryCatalog) -> None:
@@ -201,7 +219,7 @@ def test_output_setting_for_an_unused_output_is_an_error(catalog: MemoryCatalog)
         power("lipo-2s-2200-25c", "Pack", "raspberry-pi-pico", "VSYS pin")
     )
     errors, _ = check(sub, catalog)
-    assert any("feeds nothing" in e.message for e in errors)
+    assert has(errors, "feeds nothing")
 
 
 def test_headroom_uses_an_upstream_regulators_setting(catalog: MemoryCatalog) -> None:
@@ -219,9 +237,7 @@ def test_headroom_uses_an_upstream_regulators_setting(catalog: MemoryCatalog) ->
         {"part_id": "lm2596-buck-module", "output": "OUT+ (adjustable)", "voltage": 4.0, "unit": 2},
     ]
     errors, _ = check(sub, catalog)
-    assert any(
-        "can't output 4V from lm2596-buck-module #1 (set to 5V)" in e.message for e in errors
-    )
+    assert has(errors, "can't output 4V from lm2596-buck-module #1 (set to 5V)")
 
 
 @pytest.mark.parametrize(
@@ -236,7 +252,7 @@ def test_notes_cant_give_voltages_to_set(catalog: MemoryCatalog, note: str) -> N
     sub = buck_car(5.0)
     sub["notes"] = [note]
     errors, _ = check(sub, catalog)
-    assert any("belong only in output_settings" in e.message for e in errors)
+    assert has(errors, "belong only in output_settings")
 
 
 def test_notes_may_mention_other_voltages(catalog: MemoryCatalog) -> None:
@@ -250,7 +266,7 @@ def test_output_setting_on_a_fixed_regulator_is_an_error(catalog: MemoryCatalog)
     sub = quadruped(2)
     sub["output_settings"] = [{"part_id": "pololu-d36v50f5", "output": "VOUT", "voltage": 5.0}]
     errors, _ = check(sub, catalog)
-    assert any(e.check == "output_setting" and "fixed" in e.message for e in errors)
+    assert has(errors, "fixed", check="output_setting")
 
 
 def test_output_setting_outside_regulator_range_or_units(catalog: MemoryCatalog) -> None:
@@ -279,7 +295,7 @@ def test_adjustable_regulator_with_incompatible_loads(catalog: MemoryCatalog) ->
         ),
     ]
     errors, _ = check(sub, catalog)
-    assert any(e.check == "voltage" and "no single setting" in e.message for e in errors)
+    assert has(errors, "no single setting", check="voltage")
 
 
 def test_power_loop_is_caught(catalog: MemoryCatalog) -> None:
@@ -287,7 +303,7 @@ def test_power_loop_is_caught(catalog: MemoryCatalog) -> None:
     sub["bom_lines"].append(line("pololu-d24v22f5"))
     sub["power_connections"].append(power("pololu-d24v22f5", "VOUT", "pololu-d24v22f5", "VIN"))
     errors, _ = check(sub, catalog)
-    assert any("power loop" in e.message for e in errors)
+    assert has(errors, "power loop")
 
 
 def test_motor_powered_directly_is_ignored_with_warning(catalog: MemoryCatalog) -> None:
@@ -297,7 +313,7 @@ def test_motor_powered_directly_is_ignored_with_warning(catalog: MemoryCatalog) 
     )
     errors, warnings = check(sub, catalog)
     assert errors == []
-    assert any("gets power through its motor driver" in w.message for w in warnings)
+    assert has(warnings, "gets power through its motor driver")
 
 
 def test_weak_battery_runtime_warning(catalog: MemoryCatalog) -> None:
@@ -318,7 +334,7 @@ def test_weak_battery_runtime_warning(catalog: MemoryCatalog) -> None:
 def test_battery_sag_below_minimum_warns(catalog: MemoryCatalog) -> None:
     errors, warnings = check(robot_car(), catalog)
     assert errors == []
-    assert any("may cut out" in w.message and "adafruit-drv8833" in w.message for w in warnings)
+    assert has(warnings, "may cut out", "adafruit-drv8833")
 
 
 def test_voltage_far_too_low_is_an_error(catalog: MemoryCatalog) -> None:
@@ -328,13 +344,13 @@ def test_voltage_far_too_low_is_an_error(catalog: MemoryCatalog) -> None:
         [],
     )
     errors, _ = check(sub, catalog)
-    assert any("voltage too low" in e.message for e in errors)
+    assert has(errors, "voltage too low")
 
 
 # ---- per-unit supplies -----------------------------------------------------------
 
 
-def two_regulators_feeding(load: str, load_input: str, *conns: dict[str, Any]) -> dict[str, Any]:
+def two_regulators_feeding(load: str, *conns: dict[str, Any]) -> dict[str, Any]:
     return submission(
         [line("lipo-2s-2200-25c"), line("pololu-d24v22f5", 2), line(load)],
         [power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "VIN"), *conns],
@@ -410,7 +426,6 @@ def test_indivisible_load_cant_use_two_supplies_capacity(catalog: MemoryCatalog)
     # draws from one regulator, so this must fail.
     sub = two_regulators_feeding(
         "raspberry-pi-5-4gb",
-        "USB-C",
         power("pololu-d24v22f5", "VOUT", "raspberry-pi-5-4gb", "USB-C", unit=1),
     )
     errors, _ = check(sub, catalog)
@@ -421,12 +436,11 @@ def test_indivisible_load_cant_use_two_supplies_capacity(catalog: MemoryCatalog)
 def test_load_fed_from_both_units_is_rejected(catalog: MemoryCatalog) -> None:
     sub = two_regulators_feeding(
         "towerpro-mg90s",
-        "V+",
         power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=1),
         power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=2),
     )
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_excess" and "2 power feeds for 1" in e.message for e in errors)
+    assert has(errors, "2 power feeds for 1", check="power_excess")
 
 
 def test_board_fed_through_two_inputs_is_rejected(catalog: MemoryCatalog) -> None:
@@ -436,27 +450,25 @@ def test_board_fed_through_two_inputs_is_rejected(catalog: MemoryCatalog) -> Non
         power("usb-c-5v-3a-psu", "USB-C 5V", "raspberry-pi-pico", "USB (VBUS)")
     )
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_excess" and "raspberry-pi-pico" in e.message for e in errors)
+    assert has(errors, "raspberry-pi-pico", check="power_excess")
 
 
 def test_connection_quantity_above_bom_is_rejected(catalog: MemoryCatalog) -> None:
     sub = two_regulators_feeding(
         "towerpro-mg90s",
-        "V+",
         power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", 2, unit=1),
     )
     errors, _ = check(sub, catalog)
-    assert any("feeds 2 towerpro-mg90s but the BOM has only 1" in e.message for e in errors)
+    assert has(errors, "feeds 2 towerpro-mg90s but the BOM has only 1")
 
 
 def test_source_unit_out_of_range(catalog: MemoryCatalog) -> None:
     sub = two_regulators_feeding(
         "towerpro-mg90s",
-        "V+",
         power("pololu-d24v22f5", "VOUT", "towerpro-mg90s", "V+", unit=3),
     )
     errors, _ = check(sub, catalog)
-    assert any("source_unit 3" in e.message and "only 2" in e.message for e in errors)
+    assert has(errors, "source_unit 3", "only 2")
 
 
 def test_unbalanced_split_overloads_one_unit(catalog: MemoryCatalog) -> None:
@@ -475,10 +487,7 @@ def test_unbalanced_split_overloads_one_unit(catalog: MemoryCatalog) -> None:
 def test_battery_sees_each_regulator_units_actual_load(catalog: MemoryCatalog) -> None:
     # Two regulators, one heavily loaded: the battery feeding both must carry the sum,
     # with each unit's input current scaled from its own output.
-    ctx = Context.build(build(quadruped(2), catalog), catalog)
-    checker = PowerChecker(ctx)
-    checker.resolve_edges()
-    checker.check_voltages()
+    checker = checker_for(quadruped(2), catalog)
     reg = catalog.get("pololu-d36v50f5")
     assert reg is not None
     unit1 = checker.output_load(reg, reg.specs.power_outputs[0], 1, frozenset())
@@ -521,7 +530,7 @@ def test_stepper_needs_heatsink_on_a4988(catalog: MemoryCatalog) -> None:
     )
     errors, warnings = check(sub, catalog)
     assert errors == []
-    assert any("heatsink" in w.message for w in warnings)
+    assert has(warnings, "heatsink")
 
 
 # ---- signals ---------------------------------------------------------------------
@@ -531,9 +540,7 @@ def test_missing_interface(catalog: MemoryCatalog) -> None:
     sub = quadruped(2)
     sub["signal_connections"].pop(1)  # servos get no pwm
     errors, _ = check(sub, catalog)
-    assert any(
-        e.check == "interface_missing" and "12 of 12 towerpro-mg90s" in e.message for e in errors
-    )
+    assert has(errors, "12 of 12 towerpro-mg90s", check="interface_missing")
 
 
 def test_interface_capacity(catalog: MemoryCatalog) -> None:
@@ -550,7 +557,7 @@ def test_provider_must_offer_the_interface(catalog: MemoryCatalog) -> None:
         "raspberry-pi-pico", "adafruit-tt-motor-200rpm", "dc_motor"
     )
     errors, _ = check(sub, catalog)
-    assert any("doesn't provide dc_motor" in e.message for e in errors)
+    assert has(errors, "doesn't provide dc_motor")
 
 
 def test_5v_sensor_on_3v3_controller_needs_level_shifter(catalog: MemoryCatalog) -> None:
@@ -586,15 +593,32 @@ def test_5v_sensor_on_3v3_controller_needs_level_shifter(catalog: MemoryCatalog)
 
 
 def test_controller_pin_budget(catalog: MemoryCatalog) -> None:
+    # The Uno's 20 I/O pins double as its 6 pwm and 6 adc. Each kind fits on its own
+    # (14 gpio, 6 adc, 1 pwm), but together they need 21 pins.
+    psu = ("usb-c-5v-3a-psu", "USB-C 5V")
     sub = submission(
-        [line("arduino-uno-r3"), line("hc-sr04", 11), line("wall-adapter-12v-2a")],
         [
-            power("wall-adapter-12v-2a", "Barrel 12V", "arduino-uno-r3", "VIN / barrel jack"),
+            line("arduino-uno-r3"),
+            line("hc-sr04", 7),
+            line("sharp-gp2y0a21yk0f", 6),
+            line("towerpro-sg90"),
+            line("usb-c-5v-3a-psu"),
         ],
-        [signal("arduino-uno-r3", "hc-sr04", "gpio")],
+        [
+            power(*psu, "arduino-uno-r3", "USB / 5V pin (regulated)"),
+            power(*psu, "hc-sr04", "VCC"),
+            power(*psu, "sharp-gp2y0a21yk0f", "VCC"),
+            power(*psu, "towerpro-sg90", "V+"),
+        ],
+        [
+            signal("arduino-uno-r3", "hc-sr04", "gpio"),
+            signal("arduino-uno-r3", "sharp-gp2y0a21yk0f", "adc"),
+            signal("arduino-uno-r3", "towerpro-sg90", "pwm"),
+        ],
     )
     errors, _ = check(sub, catalog)
-    assert any(e.check == "pin_count" or e.check == "interface_capacity" for e in errors)
+    assert checks(errors) == {"pin_count"}
+    assert has(errors, "has 20 I/O pins but the design uses 21")
 
 
 def test_duplicate_i2c_addresses_warn(catalog: MemoryCatalog) -> None:
@@ -602,7 +626,7 @@ def test_duplicate_i2c_addresses_warn(catalog: MemoryCatalog) -> None:
     sub["bom_lines"][5] = line("adafruit-vl53l0x", 2)
     errors, warnings = check(sub, catalog)
     assert errors == []
-    assert any(w.check == "i2c_address" and "0x29" in w.message for w in warnings)
+    assert has(warnings, "0x29", check="i2c_address")
 
 
 # ---- budget ----------------------------------------------------------------------
@@ -681,7 +705,7 @@ def test_notes_cant_join_supply_outputs(catalog: MemoryCatalog, note: str) -> No
     sub = quadruped(2)
     sub["notes"] = [note]
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_wiring" and "join power outputs" in e.message for e in errors)
+    assert has(errors, "join power outputs", check="power_wiring")
 
 
 @pytest.mark.parametrize(
@@ -717,22 +741,16 @@ def rail_quad(boards: int = 2) -> dict[str, Any]:
     gets its own regulator and carries 6 servos: the split the boards can actually do."""
     sub = quadruped(2)
     sub["bom_lines"][1] = line("adafruit-pca9685", boards)
-    feeds = (
-        [
-            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, 1, unit=1),
-            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, 1, unit=2),
+    if boards == 2:
+        feeds = [
+            power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, 1, unit=u) for u in (1, 2)
         ]
-        if boards == 2
-        else [power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, unit=1)]
-    )
-    servos = (
-        [
-            power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6, unit=1),
-            power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6, unit=2),
+        servos = [
+            power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+", 6, unit=u) for u in (1, 2)
         ]
-        if boards == 2
-        else [power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+")]
-    )
+    else:
+        feeds = [power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, unit=1)]
+        servos = [power("adafruit-pca9685", RAIL, "towerpro-mg90s", "V+")]
     sub["power_connections"] = [
         power("lipo-2s-2200-25c", "Pack", "pololu-d36v50f5", "VIN"),
         *feeds,
@@ -774,7 +792,7 @@ def test_one_rail_fed_by_two_regulators_is_an_error(catalog: MemoryCatalog) -> N
         2, power("pololu-d36v50f5", "VOUT", "adafruit-pca9685", VPLUS, unit=2)
     )
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_excess" and VPLUS in e.message for e in errors)
+    assert has(errors, VPLUS, check="power_excess")
 
 
 def test_twelve_servos_overload_one_rail(catalog: MemoryCatalog) -> None:
@@ -787,14 +805,14 @@ def test_rail_in_use_needs_its_input_powered(catalog: MemoryCatalog) -> None:
     sub = rail_quad(1)
     sub["power_connections"] = [c for c in sub["power_connections"] if c["load_input"] != VPLUS]
     errors, _ = check(sub, catalog)
-    assert any(e.check == "power_missing" and "which nothing feeds" in e.message for e in errors)
+    assert has(errors, "which nothing feeds", check="power_missing")
 
 
 def test_two_boards_with_one_feed_cant_power_both_rails(catalog: MemoryCatalog) -> None:
     sub = rail_quad(2)
     sub["power_connections"].pop(2)  # drop regulator #2 -> board V+
     errors, _ = check(sub, catalog)
-    assert any("fed for 1 of 2 units" in e.message for e in errors)
+    assert has(errors, "fed for 1 of 2 units")
 
 
 def test_rail_voltage_comes_from_its_feed(catalog: MemoryCatalog) -> None:
@@ -968,19 +986,15 @@ def test_i2c_shifting_needs_two_channels_per_bus(catalog: MemoryCatalog) -> None
     errors, warnings = check(sub, catalog)
     # Its 4 channels cover SDA and SCL. Routing through it isn't modeled: only a warning.
     assert errors == []
-    assert any("route these signals through the level shifter" in w.message for w in warnings)
+    assert has(warnings, "route these signals through the level shifter")
 
-    shifter = catalog.get("sparkfun-logic-level-converter")
-    assert shifter is not None
-    one = shifter.specs.model_copy(
-        update={"interfaces_provided": [Interface(type=InterfaceType.LEVEL_SHIFT, count=1)]}
+    one_channel = with_specs(
+        catalog,
+        "sparkfun-logic-level-converter",
+        interfaces_provided=[Interface(type=InterfaceType.LEVEL_SHIFT, count=1)],
     )
-    parts = [
-        shifter.model_copy(update={"specs": one}) if p.id == shifter.id else p
-        for p in catalog.all()
-    ]
-    errors, _ = check(sub, MemoryCatalog(parts))
-    assert any("2 signal lines need level shifting" in e.message for e in errors)
+    errors, _ = check(sub, one_channel)
+    assert has(errors, "2 signal lines need level shifting")
 
 
 # ---- duplicate signal rows ---------------------------------------------------------
@@ -1033,7 +1047,7 @@ def test_partial_duplicate_rows_sum(catalog: MemoryCatalog) -> None:
     (servo_row,) = [c for c in design.signal_connections if c.consumer == "towerpro-mg90s"]
     assert servo_row.quantity == 10
     errors, _ = check(sub, catalog)
-    assert any("2 of 12 towerpro-mg90s have no pwm" in e.message for e in errors)
+    assert has(errors, "2 of 12 towerpro-mg90s have no pwm")
 
 
 def test_repeated_all_units_row_counts_once(catalog: MemoryCatalog) -> None:
@@ -1068,7 +1082,7 @@ def test_units_served_by_several_providers_more_than_once_is_an_error(
     sub = quadruped(2)
     sub["signal_connections"].append(signal("raspberry-pi-pico", "towerpro-mg90s", "pwm", 1))
     errors, _ = check(sub, catalog)
-    assert any("give pwm to 13 towerpro-mg90s but the BOM has 12" in e.message for e in errors)
+    assert has(errors, "give pwm to 13 towerpro-mg90s but the BOM has 12")
 
 
 def test_load_well_under_an_estimated_limit_gets_only_the_estimate_note(
@@ -1098,29 +1112,37 @@ def test_load_at_an_estimated_limit_passes_with_a_margin_warning(catalog: Memory
     errors, warnings = check(sub, catalog)
     assert errors == []
     expected = f"'{RAIL}' peaks at 5.00A, 100% of an estimated 5.00A"
-    assert any(expected in w.message for w in warnings)
+    assert has(warnings, expected)
 
 
 # ---- misnamed connections ----------------------------------------------------------
 
 
-def test_misnamed_input_is_one_error(catalog: MemoryCatalog) -> None:
-    # Live eval e70049: a regulator wired to 'IN+' (an LM2596 name) instead of 'VIN'.
+@pytest.mark.parametrize(
+    ("row", "conn", "message"),
+    [
+        # Live eval e70049: a regulator wired to 'IN+' (an LM2596 name) instead of 'VIN'.
+        (
+            0,
+            power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "IN+"),
+            "pololu-d24v22f5 has no power input 'IN+'; its inputs are ['VIN']",
+        ),
+        (
+            1,
+            power("pololu-d24v22f5", "5V OUT", "raspberry-pi-pico", "VSYS pin"),
+            "pololu-d24v22f5 has no power output '5V OUT'; its outputs are ['VOUT']",
+        ),
+    ],
+    ids=["input", "output"],
+)
+def test_misnamed_connection_is_one_error(
+    catalog: MemoryCatalog, row: int, conn: dict[str, Any], message: str
+) -> None:
     sub = lipo_car()
-    sub["power_connections"][0] = power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "IN+")
+    sub["power_connections"][row] = conn
     errors, _ = check(sub, catalog)
     wiring = [e.message for e in errors if e.check in ("power_wiring", "power_missing")]
-    assert wiring == ["pololu-d24v22f5 has no power input 'IN+'; its inputs are ['VIN']"]
-
-
-def test_misnamed_output_is_one_error(catalog: MemoryCatalog) -> None:
-    sub = lipo_car()
-    sub["power_connections"][1] = power(
-        "pololu-d24v22f5", "5V OUT", "raspberry-pi-pico", "VSYS pin"
-    )
-    errors, _ = check(sub, catalog)
-    wiring = [e.message for e in errors if e.check in ("power_wiring", "power_missing")]
-    assert wiring == ["pololu-d24v22f5 has no power output '5V OUT'; its outputs are ['VOUT']"]
+    assert wiring == [message]
 
 
 def test_misnamed_rail_feed_is_one_error(catalog: MemoryCatalog) -> None:
@@ -1139,5 +1161,5 @@ def test_misnamed_input_still_leaves_other_parts_unpowered(catalog: MemoryCatalo
     sub["power_connections"][0] = power("lipo-2s-2200-25c", "Pack", "pololu-d24v22f5", "IN+")
     sub["power_connections"].pop(2)  # the DRV8833 motor supply, really missing
     errors, _ = check(sub, catalog)
-    assert any("adafruit-drv8833 have no power connection" in e.message for e in errors)
-    assert not any("pololu-d24v22f5 have no power connection" in e.message for e in errors)
+    assert has(errors, "adafruit-drv8833 have no power connection")
+    assert not has(errors, "pololu-d24v22f5 have no power connection")
