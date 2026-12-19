@@ -5,7 +5,10 @@ import { EXAMPLE_PARTS, EXAMPLES, type Example } from './examples'
 import { errorMessage } from './format'
 import { ResultReport } from './ResultReport'
 
-const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
+// The textarea's placeholder, and what "Use example" fills in.
+const SAMPLE_PROMPT = 'A quadruped robot that walks and avoids obstacles, under $250'
+// The backend's DesignRequest rejects shorter prompts (prompt min_length in models.py).
+const MIN_PROMPT_LENGTH = 10
 
 export default function App() {
   const [prompt, setPrompt] = useState('')
@@ -13,7 +16,7 @@ export default function App() {
   const [designError, setDesignError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   // The saved example on show, if the result came from one rather than a live run.
-  const [example, setExample] = useState<Example | null>(null)
+  const [openExample, setOpenExample] = useState<Example | null>(null)
 
   const [parts, setParts] = useState<Part[]>([])
   const [partsError, setPartsError] = useState<string | null>(null)
@@ -41,7 +44,7 @@ export default function App() {
     e.preventDefault()
     setSubmitting(true)
     setResult(null)
-    setExample(null)
+    setOpenExample(null)
     setDesignError(null)
     try {
       setResult(await api.createDesign(prompt))
@@ -68,33 +71,36 @@ export default function App() {
           <textarea
             id="prompt"
             rows={4}
-            placeholder={EXAMPLE}
+            placeholder={SAMPLE_PROMPT}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
           />
           <div className="actions">
-            <button type="submit" disabled={submitting || prompt.trim().length < 10}>
+            <button
+              type="submit"
+              disabled={submitting || prompt.trim().length < MIN_PROMPT_LENGTH}
+            >
               {submitting ? 'Designing… (this can take a minute)' : 'Design it'}
             </button>
             {!prompt && (
-              <button type="button" className="link" onClick={() => setPrompt(EXAMPLE)}>
+              <button type="button" className="link" onClick={() => setPrompt(SAMPLE_PROMPT)}>
                 Use example
               </button>
             )}
           </div>
         </form>
         <div className="examples">
-          <span className="stats">Or open a saved example (free, from a real run):</span>
+          <span className="caption">Or open a saved example (free, from a real run):</span>
           {EXAMPLES.map((ex) => (
             <button
               key={ex.id}
               type="button"
-              className={example?.id === ex.id ? 'chip active' : 'chip'}
+              className={openExample?.id === ex.id ? 'chip active' : 'chip'}
               disabled={submitting}
               onClick={() => {
                 setPrompt(ex.prompt)
                 setResult(ex.result)
-                setExample(ex)
+                setOpenExample(ex)
                 setDesignError(null)
               }}
             >
@@ -102,10 +108,10 @@ export default function App() {
             </button>
           ))}
         </div>
-        {example && (
-          <p className="stats">
-            Saved result for this prompt from an eval run on {example.result.stats.model}. Edit
-            the text and press Design it to run the agent live.
+        {openExample && (
+          <p className="caption">
+            Saved result for this prompt from an eval run on {openExample.result.stats.model}.
+            Edit the text and press Design it to run the agent live.
           </p>
         )}
         {designError && <p className="notice">{designError}</p>}
