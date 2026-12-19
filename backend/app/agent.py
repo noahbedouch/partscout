@@ -20,6 +20,7 @@ import anthropic
 from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult, RunStats
+from app.pricing import usage_of
 from app.tools import CHECK_POWER, FINAL_TOOLS, TOOLS, execute_tool
 from app.verify import infer_budget
 
@@ -138,17 +139,7 @@ def run_design(
     model = model or settings.anthropic_model
     budget = request.budget_usd or infer_budget(request.prompt)
     messages: list[dict[str, Any]] = [{"role": "user", "content": _user_prompt(request, budget)}]
-    stats = RunStats(
-        model=model,
-        iterations=0,
-        tool_calls=0,
-        input_tokens=0,
-        output_tokens=0,
-        cache_read_tokens=0,
-        cache_write_tokens=0,
-        rejected_submissions=0,
-        verification_rounds=0,
-    )
+    stats = RunStats(model=model)
 
     # Rejection messages the model saw after its last failed submit (for stall detection).
     previous_rejections: set[str] = set()
@@ -165,11 +156,11 @@ def run_design(
             cache_control={"type": "ephemeral"},
         )
         stats.iterations += 1
-        usage = response.usage
-        stats.input_tokens += usage.input_tokens
-        stats.output_tokens += usage.output_tokens
-        stats.cache_read_tokens += usage.cache_read_input_tokens or 0
-        stats.cache_write_tokens += usage.cache_creation_input_tokens or 0
+        usage = usage_of(response)
+        stats.input_tokens += usage["input"]
+        stats.output_tokens += usage["output"]
+        stats.cache_read_tokens += usage["cache_read"]
+        stats.cache_write_tokens += usage["cache_write"]
 
         if response.stop_reason == "refusal":
             raise AgentError("the model declined this request", "refusal")

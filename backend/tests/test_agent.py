@@ -5,9 +5,8 @@ from app.catalog import Catalog
 from app.config import settings
 from app.models import DesignRequest
 from app.tools import CHECK_POWER, REPORT_INFEASIBLE, SEARCH_PARTS, SUBMIT_DESIGN
-from tests.designs import quadruped
+from tests.designs import draft, quadruped, robot_car
 from tests.fakes import FakeClient, FakeResponse, text, tool_call
-from tests.test_tools import draft, valid_submission
 
 REQUEST = DesignRequest(prompt="a small robot car that drives around", budget_usd=50)
 QUAD_REQUEST = DesignRequest(prompt="a quadruped robot that walks, under $250")
@@ -19,7 +18,7 @@ def test_search_then_submit(catalog: Catalog) -> None:
             FakeResponse(
                 [text("Looking for parts"), tool_call(SEARCH_PARTS, {"category": "motor"})]
             ),
-            FakeResponse([tool_call(SUBMIT_DESIGN, valid_submission(), "call_2")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, robot_car(), "call_2")]),
         ]
     )
     result = run_design(REQUEST, catalog, client)
@@ -47,12 +46,12 @@ def test_search_then_submit(catalog: Catalog) -> None:
 
 
 def test_rejected_submission_is_sent_back_for_a_fix(catalog: Catalog) -> None:
-    bad = valid_submission()
+    bad = robot_car()
     bad["bom_lines"][0]["part_id"] = "invented-board"
     client = FakeClient(
         [
             FakeResponse([tool_call(SUBMIT_DESIGN, bad, "call_1")]),
-            FakeResponse([tool_call(SUBMIT_DESIGN, valid_submission(), "call_2")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, robot_car(), "call_2")]),
         ]
     )
     result = run_design(REQUEST, catalog, client)
@@ -93,7 +92,7 @@ def test_parallel_tool_calls_return_in_one_message(catalog: Catalog) -> None:
                     tool_call(SEARCH_PARTS, {"category": "battery"}, "b"),
                 ]
             ),
-            FakeResponse([tool_call(SUBMIT_DESIGN, valid_submission(), "c")]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, robot_car(), "c")]),
         ]
     )
     run_design(REQUEST, catalog, client)
@@ -105,7 +104,7 @@ def test_stopping_without_submitting_gets_a_nudge(catalog: Catalog) -> None:
     client = FakeClient(
         [
             FakeResponse([text("Here's my plan...")], stop_reason="end_turn"),
-            FakeResponse([tool_call(SUBMIT_DESIGN, valid_submission())]),
+            FakeResponse([tool_call(SUBMIT_DESIGN, robot_car())]),
         ]
     )
     run_design(REQUEST, catalog, client)
@@ -227,7 +226,7 @@ def test_design_wins_over_an_infeasibility_report_in_the_same_turn(catalog: Cata
             FakeResponse(
                 [
                     tool_call(REPORT_INFEASIBLE, INFEASIBLE_REPORT, "call_1"),
-                    tool_call(SUBMIT_DESIGN, valid_submission(), "call_2"),
+                    tool_call(SUBMIT_DESIGN, robot_car(), "call_2"),
                 ]
             )
         ]

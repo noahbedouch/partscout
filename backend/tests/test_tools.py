@@ -15,17 +15,13 @@ from app.tools import (
     execute_tool,
     supply_line,
 )
-from tests.designs import quadruped, robot_car
+from tests.designs import draft, quadruped, robot_car
 
 PROJECT = "a small robot car"
 
 
 def run(name: str, tool_input: dict[str, Any], catalog: Catalog) -> Any:
     return execute_tool(name, tool_input, catalog, project=PROJECT)
-
-
-def valid_submission() -> dict[str, Any]:
-    return robot_car()
 
 
 def test_tool_definitions_are_well_formed() -> None:
@@ -66,7 +62,7 @@ def test_get_part(catalog: Catalog) -> None:
 
 
 def test_submit_valid_design_computes_total(catalog: Catalog) -> None:
-    out = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    out = run(SUBMIT_DESIGN, robot_car(), catalog)
     assert not out.is_error
     assert out.design is not None
     assert out.design.project == PROJECT
@@ -76,7 +72,7 @@ def test_submit_valid_design_computes_total(catalog: Catalog) -> None:
 
 
 def test_submit_rejects_unknown_parts_and_subsystems(catalog: Catalog) -> None:
-    sub = valid_submission()
+    sub = robot_car()
     sub["bom_lines"][0]["part_id"] = "made-up-part"
     sub["bom_lines"][1]["subsystem"] = "nonexistent"
     out = run(SUBMIT_DESIGN, sub, catalog)
@@ -86,7 +82,7 @@ def test_submit_rejects_unknown_parts_and_subsystems(catalog: Catalog) -> None:
 
 
 def test_submit_rejects_duplicate_lines(catalog: Catalog) -> None:
-    sub = valid_submission()
+    sub = robot_car()
     sub["bom_lines"].append(dict(sub["bom_lines"][0]))
     out = run(SUBMIT_DESIGN, sub, catalog)
     assert out.is_error
@@ -173,7 +169,7 @@ def test_not_in_catalog_report_is_rejected_when_search_finds_it(catalog: Catalog
 
 
 def test_accepted_design_gets_generated_power_steps(catalog: Catalog) -> None:
-    out = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    out = run(SUBMIT_DESIGN, robot_car(), catalog)
     assert out.design is not None
     (cell,) = out.design.power_steps
     assert cell.source == "samsung-18650-25r" and cell.voltage == "2.5-4.2V"
@@ -182,8 +178,8 @@ def test_accepted_design_gets_generated_power_steps(catalog: Catalog) -> None:
 
 def test_submit_accepts_lists_sent_as_json_strings(catalog: Catalog) -> None:
     # Live eval c1ac5c: Haiku sent power_connections as a JSON-encoded string.
-    sub = valid_submission()
-    expected = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    sub = robot_car()
+    expected = run(SUBMIT_DESIGN, robot_car(), catalog)
     sub["power_connections"] = json.dumps(sub["power_connections"])
     sub["notes"] = json.dumps(["Charge the cell before first use."])
     out = run(SUBMIT_DESIGN, sub, catalog)
@@ -196,8 +192,8 @@ def test_submit_accepts_lists_sent_as_json_strings(catalog: Catalog) -> None:
 def test_submit_recovers_fields_spilled_into_a_list_string(catalog: Catalog) -> None:
     # Live eval c1ac5c, verbatim shape: power_connections held its list followed by
     # the signal_connections and notes, and those keys were missing from the input.
-    sub = valid_submission()
-    expected = run(SUBMIT_DESIGN, valid_submission(), catalog)
+    sub = robot_car()
+    expected = run(SUBMIT_DESIGN, robot_car(), catalog)
     pc, sc = sub.pop("power_connections"), sub.pop("signal_connections")
     sub.pop("notes", None)
     notes = ["Charge the cell before first use."]
@@ -213,7 +209,7 @@ def test_submit_recovers_fields_spilled_into_a_list_string(catalog: Catalog) -> 
 
 
 def test_spill_that_would_overwrite_a_field_is_rejected(catalog: Catalog) -> None:
-    sub = valid_submission()
+    sub = robot_car()
     sub["power_connections"] = f'{json.dumps(sub["power_connections"])}, "bom_lines": []'
     out = run(SUBMIT_DESIGN, sub, catalog)
     assert out.is_error
@@ -222,7 +218,7 @@ def test_spill_that_would_overwrite_a_field_is_rejected(catalog: Catalog) -> Non
 
 def test_submit_still_rejects_strings_that_arent_json_lists(catalog: Catalog) -> None:
     for bad in ("connect the battery to everything", '{"source": "x"}'):
-        sub = valid_submission()
+        sub = robot_car()
         sub["power_connections"] = bad
         out = run(SUBMIT_DESIGN, sub, catalog)
         assert out.is_error
@@ -235,18 +231,6 @@ def test_infeasible_report_accepts_lists_sent_as_json_strings(catalog: Catalog) 
     out = infeasible(report, catalog)
     assert not out.is_error
     assert out.infeasible.minimum_cost_usd == 120.0
-
-
-def draft(submission: dict[str, Any]) -> dict[str, Any]:
-    """The check_power input for a submission: parts, power wiring, and settings."""
-    return {
-        "bom_lines": [
-            {"part_id": ln["part_id"], "quantity": ln["quantity"]} for ln in submission["bom_lines"]
-        ],
-        "power_connections": submission["power_connections"],
-        "output_settings": submission.get("output_settings", []),
-        "signal_connections": submission.get("signal_connections", []),
-    }
 
 
 def test_check_power_reports_overload_and_supply_loads(catalog: Catalog) -> None:

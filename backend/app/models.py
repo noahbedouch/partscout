@@ -1,4 +1,4 @@
-"""Pydantic models shared by the API, the catalog, the agent, and (later) the verifier.
+"""Pydantic models shared by the API, the catalog, the agent, and the verifier.
 
 Units are fixed so the verifier never has to guess: volts (V), milliamps (mA), US dollars.
 """
@@ -252,17 +252,17 @@ class Design(BaseModel):
 
 
 class RunStats(BaseModel):
-    """How the agent got there: useful for cost tracking now and evals later."""
+    """How the agent got there: model calls, tokens, and how often it was sent back."""
 
     model: str
-    iterations: int  # model calls made
-    tool_calls: int
-    input_tokens: int
-    output_tokens: int
-    cache_read_tokens: int
-    cache_write_tokens: int
-    rejected_submissions: int  # final answers (designs or infeasibility reports) sent back
-    verification_rounds: int  # times the verifier ran
+    iterations: int = 0  # model calls made
+    tool_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    rejected_submissions: int = 0  # final answers (designs or infeasibility reports) sent back
+    verification_rounds: int = 0  # times the verifier ran
     power_checks: int = 0  # check_power dry runs (not submissions)
 
 

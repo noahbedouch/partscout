@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agent import LLMClient
-from app.pricing import cost_usd, worst_case_usd
+from app.pricing import cost_usd, usage_of, worst_case_usd
 
 
 @dataclass
@@ -65,16 +65,6 @@ class ScriptedClient:
     @property
     def messages(self) -> _ScriptedMessages:
         return self._messages
-
-
-def _usage_of(response: Any) -> dict[str, int]:
-    u = response.usage
-    return {
-        "input": u.input_tokens,
-        "output": u.output_tokens,
-        "cache_read": u.cache_read_input_tokens or 0,
-        "cache_write": u.cache_creation_input_tokens or 0,
-    }
 
 
 class BudgetExhausted(Exception):
@@ -149,7 +139,7 @@ class RecordingClient:
     def record(self, response: Any) -> None:
         self.last_response = response
         self.calls += 1
-        usage = _usage_of(response)
+        usage = usage_of(response)
         for k, v in usage.items():
             self.usage[k] += v
         if self.ledger is not None:

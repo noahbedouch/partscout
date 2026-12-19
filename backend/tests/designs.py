@@ -108,3 +108,15 @@ def quadruped(regulators: int = 1, assign_units: bool = True) -> dict[str, Any]:
             signal("raspberry-pi-pico", "adafruit-vl53l0x", "i2c"),
         ],
     )
+
+
+def draft(submission: dict[str, Any]) -> dict[str, Any]:
+    """The check_power input for a submission: parts, power wiring, and settings."""
+    return {
+        "bom_lines": [
+            {"part_id": ln["part_id"], "quantity": ln["quantity"]} for ln in submission["bom_lines"]
+        ],
+        "power_connections": submission["power_connections"],
+        "output_settings": submission.get("output_settings", []),
+        "signal_connections": submission.get("signal_connections", []),
+    }

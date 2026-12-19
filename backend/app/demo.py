@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.agent import LLMClient
-from app.pricing import PRICES, cost_usd, worst_case_usd
+from app.pricing import PRICES, cost_usd, usage_of, worst_case_usd
 
 
 class DemoLimit(Exception):
@@ -50,14 +50,7 @@ class _MeteredMessages:
             # A failed call (a timeout, say) may still be billed; assume the worst.
             self._meter.spent_usd += worst
             raise
-        u = response.usage
-        usage = {
-            "input": u.input_tokens,
-            "output": u.output_tokens,
-            "cache_read": u.cache_read_input_tokens or 0,
-            "cache_write": u.cache_creation_input_tokens or 0,
-        }
-        self._meter.spent_usd += cost_usd(usage, self._meter.price)
+        self._meter.spent_usd += cost_usd(usage_of(response), self._meter.price)
         return response
 
 

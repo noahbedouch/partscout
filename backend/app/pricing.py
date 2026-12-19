@@ -10,6 +10,17 @@ PRICES: dict[str, tuple[float, float]] = {
 }
 
 
+def usage_of(response: Any) -> dict[str, int]:
+    """The token counts cost_usd needs, from an SDK response (cache fields can be None)."""
+    u = response.usage
+    return {
+        "input": u.input_tokens,
+        "output": u.output_tokens,
+        "cache_read": u.cache_read_input_tokens or 0,
+        "cache_write": u.cache_creation_input_tokens or 0,
+    }
+
+
 def cost_usd(usage: dict[str, int], price: tuple[float, float]) -> float:
     """Dollars for a usage total. Cache writes bill at 1.25x input, cache reads at 0.1x."""
     p_in, p_out = price
