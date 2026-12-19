@@ -71,7 +71,7 @@ uv run python -m evals.run --mode live --max-cost 0.25   # real model calls, cos
 harness itself: if oracle drops below 100% or null rises above 0%, the grader or a
 reference is broken.
 
-Live mode only runs models with a price in `PRICES` (`backend/evals/run.py`). It
+Live mode only runs models with a price in `PRICES` (`backend/app/pricing.py`). It
 applies an estimated spend guard: before every model call it reserves a pessimistic
 estimate of that call (full `max_tokens` output, plus input at 3 characters per token
 billed at the cache-write rate) and stops the run if that would cross `--max-cost`.
