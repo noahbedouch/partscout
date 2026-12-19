@@ -164,7 +164,7 @@ infra/      deployment (planned)
 ## Running locally (Windows, PowerShell)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you) and
-Node 20+. Docker Desktop is only needed for Postgres, which is optional: without
+Node 24+. Docker Desktop is only needed for Postgres, which is optional: without
 `DATABASE_URL` the app reads `catalog/seed_parts.json`.
 
 ```powershell
