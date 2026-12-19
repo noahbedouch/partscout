@@ -9,6 +9,7 @@
   --notice-bg: #fff7e6;
   --notice-text: #7a4b00;
   --ok: #1a7f37;
+  --radius: 8px;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
@@ -36,7 +37,6 @@
 
 body {
   margin: 0;
-  background: var(--bg);
 }
 
 .page {
@@ -65,6 +65,11 @@ h2 {
   font-size: 1.15rem;
 }
 
+h3 {
+  margin: 16px 0 6px;
+  font-size: 1rem;
+}
+
 .tagline {
   margin: 0;
   color: var(--muted);
@@ -79,21 +84,41 @@ h2 {
   overflow-wrap: break-word;
 }
 
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Form */
+
 label {
   display: block;
   font-weight: 600;
   margin-bottom: 8px;
 }
 
-textarea {
-  width: 100%;
+textarea,
+select {
   font: inherit;
   color: inherit;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+}
+
+textarea {
+  width: 100%;
+  border-radius: var(--radius);
   padding: 10px 12px;
   resize: vertical;
+}
+
+select {
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 
 .actions {
@@ -109,7 +134,7 @@ button {
   background: var(--accent);
   color: var(--accent-text);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 8px 18px;
   cursor: pointer;
 }
@@ -134,7 +159,7 @@ button.link {
   margin-top: 16px;
 }
 
-.examples .caption {
+.examples > .caption {
   margin: 0;
 }
 
@@ -150,22 +175,29 @@ button.chip.active {
   border-color: var(--accent);
 }
 
-select {
-  font: inherit;
-  color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
-}
+/* Messages and captions */
 
 .notice {
   margin: 16px 0 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--notice-bg);
   color: var(--notice-text);
 }
+
+.caption {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.verified {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  color: var(--ok);
+}
+
+/* Tables */
 
 .catalog-head {
   display: flex;
@@ -204,14 +236,7 @@ th {
   white-space: nowrap;
 }
 
-a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-a:hover {
-  text-decoration: underline;
-}
+/* Design report */
 
 .design {
   margin-top: 20px;
@@ -222,32 +247,14 @@ a:hover {
   font-weight: 600;
 }
 
-h3 {
-  margin: 16px 0 6px;
-  font-size: 1rem;
-}
-
 .subsystems,
-.notes {
-  margin: 0 0 12px;
-  padding-left: 20px;
-}
-
-.caption {
-  margin: 12px 0 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.verified {
-  margin: 8px 0 0;
-  font-size: 0.9rem;
-  color: var(--ok);
-}
-
+.notes,
 .warnings {
   margin: 0 0 12px;
   padding-left: 20px;
+}
+
+.warnings {
   color: var(--notice-text);
 }
 
@@ -360,7 +367,6 @@ h3 {
   table.stack td.part {
     order: -2;
     flex: 1 1 calc(100% - 96px);
-    min-width: 0;
     font-weight: 600;
   }
 
