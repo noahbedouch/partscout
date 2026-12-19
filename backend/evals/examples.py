@@ -19,7 +19,7 @@ from app.config import REPO_ROOT, settings
 from app.models import DesignResult, RunStats
 from app.tools import execute_tool
 from evals.cases import load_cases
-from evals.traces import final_calls
+from evals.traces import final_calls, load_results, load_trace
 
 OUT_PATH = REPO_ROOT / "frontend" / "src" / "examples.json"
 
@@ -36,16 +36,13 @@ EXAMPLES = [
 
 
 def build(run_dir: Path, catalog: Catalog) -> dict[str, Any]:
-    rows = {
-        r["prompt_id"]: r
-        for r in map(json.loads, (run_dir / "results.jsonl").read_text("utf-8").splitlines())
-    }
+    rows = {r["prompt_id"]: r for r in load_results(run_dir)}
     cases = {c.id: c for c in load_cases()}
     examples = []
     used: set[str] = set()
     for case_id, label in EXAMPLES:
         case, row = cases[case_id], rows[case_id]
-        trace = json.loads((run_dir / "traces" / f"{case_id}_rep0.json").read_text("utf-8"))
+        trace = load_trace(run_dir, case_id)
         result = None
         for tool, tool_input in final_calls(trace):
             if isinstance(tool_input, str):

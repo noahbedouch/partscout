@@ -34,7 +34,7 @@ from app.pricing import PRICES, cost_usd
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
-from evals.traces import checks_from_message, rejection_summary
+from evals.traces import checks_from_message, rejection_summary, results_path, trace_path
 
 RESULTS_DIR = EVALS_DIR / "results"
 HISTORY_PATH = EVALS_DIR / "history.jsonl"
@@ -166,7 +166,7 @@ def run_suite(
             suite.skipped.append(case.id)
             continue
         outcome = run_case(case, make_client(case), catalog, model, ledger)
-        (out_dir / "traces" / f"{case.id}_rep0.json").write_text(
+        trace_path(out_dir, case.id).write_text(
             json.dumps(outcome.trace, indent=2), encoding="utf-8", newline="\n"
         )
         if outcome.error is not None:
@@ -177,7 +177,7 @@ def run_suite(
         row = outcome.row
         assert row is not None
         suite.rows.append(row)
-        _append(out_dir / "results.jsonl", row)
+        _append(results_path(out_dir), row)
         verdict = "PASS" if row["grade"]["pass"] else "FAIL"
         extra = f" ({row['failure_kind']})" if row["failure_kind"] else ""
         echo(

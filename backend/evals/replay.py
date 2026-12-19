@@ -15,7 +15,6 @@ first-try count can be high for old runs; runs recorded since then store their o
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,8 +30,11 @@ from evals.traces import (
     Rejection,
     checks_from_message,
     final_calls,
+    load_results,
+    load_trace,
     rejection_summary,
     rejections,
+    results_path,
 )
 
 
@@ -65,15 +67,13 @@ def regrade(case: Case, trace: list[dict[str, Any]], catalog: Catalog) -> bool:
 
 
 def replay_run(run_dir: Path, catalog: Catalog, echo: Any = print) -> dict[str, Any]:
-    results = run_dir / "results.jsonl"
-    rows = [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
+    rows = load_results(run_dir)
     cases = {c.id: c for c in load_cases()}
     now_accepted = 0
     now_passed = 0
     gone: list[str] = []
     for row in rows:
-        trace_path = run_dir / "traces" / f"{row['prompt_id']}_rep0.json"
-        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        trace = load_trace(run_dir, row["prompt_id"])
         if row.get("rejections") is not None:
             # Recorded during the run, so complete (traces miss the last turn's).
             found = [
@@ -115,9 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Re-check saved eval runs offline.")
     parser.add_argument("runs", nargs="*", type=Path, help="run directories (default: all)")
     args = parser.parse_args(argv)
-    runs = args.runs or sorted(
-        d for d in RESULTS_DIR.glob("*-live-*") if (d / "results.jsonl").exists()
-    )
+    runs = args.runs or sorted(d for d in RESULTS_DIR.glob("*-live-*") if results_path(d).exists())
     if not runs:
         print("no saved live runs in evals/results")
         return 1

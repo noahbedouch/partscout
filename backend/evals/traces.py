@@ -1,4 +1,5 @@
-"""Reading saved traces: which final answers the verifier sent back, and why.
+"""Reading saved runs: where their files live, and which final answers the verifier
+sent back in a trace, and why.
 
 A trace lists each model turn's tool calls, then their results in the same order. The
 results of the turn a run ends on never make it into the trace, so every
@@ -14,9 +15,31 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from app.tools import FINAL_TOOLS
+
+
+def results_path(run_dir: Path) -> Path:
+    return run_dir / "results.jsonl"
+
+
+def trace_path(run_dir: Path, case_id: str) -> Path:
+    # Each case runs once; the "_rep0" suffix is part of the saved runs' layout.
+    return run_dir / "traces" / f"{case_id}_rep0.json"
+
+
+def load_results(run_dir: Path) -> list[dict[str, Any]]:
+    """A saved run's graded rows, in the order the cases ran."""
+    lines = results_path(run_dir).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def load_trace(run_dir: Path, case_id: str) -> list[dict[str, Any]]:
+    trace: list[dict[str, Any]] = json.loads(trace_path(run_dir, case_id).read_text("utf-8"))
+    return trace
+
 
 # "- [power_wiring] a note ..." in a rejection message.
 ISSUE_LINE = re.compile(r"^- \[(\w+)\] (.*)$", re.MULTILINE)
