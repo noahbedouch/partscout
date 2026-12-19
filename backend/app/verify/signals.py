@@ -6,6 +6,8 @@ channels) are counted against capacity; shared buses (i2c, spi) aren't, but devi
 on one I2C bus with the same address are flagged.
 """
 
+from collections import Counter
+
 from app.models import Category, InterfaceType, LogicLevel, Part, SignalConnection
 from app.verify.context import Context, provided, required
 
@@ -23,7 +25,13 @@ I2C_LINES = 2  # SDA and SCL: one shifted pair serves a whole bus
 
 
 def _units(ctx: Context, c: SignalConnection) -> int:
-    return c.quantity or ctx.qty[c.consumer]
+    return ctx.units(c.consumer, c.quantity)
+
+
+def _lines(ctx: Context, c: SignalConnection) -> int:
+    """Interface lines (pins, channels) a connection takes: the count each consumer
+    unit requires, times the units it serves."""
+    return _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
 
 
 def check_signals(ctx: Context) -> None:
@@ -64,16 +72,15 @@ def check_signals(ctx: Context) -> None:
 
 
 def _check_coverage(ctx: Context, valid: list[SignalConnection]) -> None:
-    served: dict[tuple[str, InterfaceType], int] = {}
+    served: Counter[tuple[str, InterfaceType]] = Counter()
     for c in valid:
-        k = (c.consumer, c.interface)
-        served[k] = served.get(k, 0) + _units(ctx, c)
+        served[(c.consumer, c.interface)] += _units(ctx, c)
     for pid, part in ctx.parts.items():
         for req in part.specs.interfaces_required:
             if req.type == InterfaceType.USB:
                 continue
             need = ctx.qty[pid]
-            got = served.get((pid, req.type), 0)
+            got = served[(pid, req.type)]
             if got > need:
                 ctx.error(
                     "interface_capacity",
@@ -90,14 +97,13 @@ def _check_coverage(ctx: Context, valid: list[SignalConnection]) -> None:
 
 
 def _check_capacity(ctx: Context, valid: list[SignalConnection]) -> None:
-    demand: dict[tuple[str, InterfaceType], int] = {}
+    demand: Counter[tuple[str, InterfaceType]] = Counter()
     users: dict[tuple[str, InterfaceType], list[str]] = {}
     for c in valid:
         if c.interface in SHARED_BUSES:
             continue
         k = (c.provider, c.interface)
-        n = _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
-        demand[k] = demand.get(k, 0) + n
+        demand[k] += _lines(ctx, c)
         users.setdefault(k, []).append(f"{_units(ctx, c)}x {c.consumer}")
     for (pid, kind), need in demand.items():
         have = provided(ctx.parts[pid], kind) * ctx.qty[pid]
@@ -112,11 +118,10 @@ def _check_capacity(ctx: Context, valid: list[SignalConnection]) -> None:
 
 def _check_controller_pins(ctx: Context, valid: list[SignalConnection]) -> None:
     """On boards, gpio, pwm and adc share the same physical pins."""
-    used: dict[str, int] = {}
+    used: Counter[str] = Counter()
     for c in valid:
         if c.interface in PIN_INTERFACES and ctx.parts[c.provider].category in CONTROLLERS:
-            n = _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
-            used[c.provider] = used.get(c.provider, 0) + n
+            used[c.provider] += _lines(ctx, c)
     for pid, n in used.items():
         pins = provided(ctx.parts[pid], InterfaceType.GPIO) * ctx.qty[pid]
         if n > pins:
@@ -156,7 +161,7 @@ def _check_logic_levels(ctx: Context, valid: list[SignalConnection]) -> None:
                 lines = 0 if c.provider in shifted_buses else I2C_LINES
                 shifted_buses.add(c.provider)
             else:
-                lines = _units(ctx, c) * required(ctx.parts[c.consumer], c.interface)
+                lines = _lines(ctx, c)
             mismatched.append((c, lines))
     if not mismatched:
         return
@@ -211,21 +216,23 @@ def _check_logic_levels(ctx: Context, valid: list[SignalConnection]) -> None:
 
 
 def _check_i2c_addresses(ctx: Context, valid: list[SignalConnection]) -> None:
-    by_bus: dict[str, dict[str, list[str]]] = {}
+    # bus (the provider) -> address -> consumer part id -> units at that address
+    by_bus: dict[str, dict[str, Counter[str]]] = {}
     for c in valid:
         if c.interface != InterfaceType.I2C:
             continue
         address = ctx.parts[c.consumer].specs.attributes.get("i2c_address_default")
         if not isinstance(address, str):
             continue
-        devices = by_bus.setdefault(c.provider, {}).setdefault(address, [])
-        devices.extend([c.consumer] * _units(ctx, c))
+        devices = by_bus.setdefault(c.provider, {}).setdefault(address, Counter())
+        devices[c.consumer] += _units(ctx, c)
     for bus, addresses in by_bus.items():
         for address, devices in addresses.items():
-            if len(devices) > 1:
+            count = devices.total()
+            if count > 1:
                 ctx.warn(
                     "i2c_address",
-                    f"{len(devices)} devices share I2C address {address} on {bus} "
-                    f"({', '.join(sorted(set(devices)))}); change addresses (jumpers or XSHUT "
+                    f"{count} devices share I2C address {address} on {bus} "
+                    f"({', '.join(sorted(devices))}); change addresses (jumpers or XSHUT "
                     "pins) or use a second bus",
                 )
