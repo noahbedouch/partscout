@@ -19,8 +19,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from app.catalog.base import read_parts
 from app.catalog.load import load_parts
-from app.catalog.memory import read_parts
 from app.catalog.postgres import PostgresCatalog, engine_for, reset_schema
 from app.config import settings
 from app.models import Category, InterfaceType, LogicLevel, Part

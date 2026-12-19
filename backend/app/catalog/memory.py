@@ -4,20 +4,10 @@ Used by unit tests and offline evals (no database needed), and by the app when n
 DATABASE_URL is set.
 """
 
-import json
 from pathlib import Path
 
-from pydantic import TypeAdapter
-
-from app.catalog.base import logic_matches, query_words, search_text
+from app.catalog.base import logic_matches, query_words, read_parts, search_text
 from app.models import Category, InterfaceType, LogicLevel, Part
-
-_parts_adapter = TypeAdapter(list[Part])
-
-
-def read_parts(path: Path) -> list[Part]:
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    return _parts_adapter.validate_python(raw["parts"])
 
 
 class MemoryCatalog:

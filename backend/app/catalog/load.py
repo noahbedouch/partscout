@@ -15,8 +15,7 @@ from sqlalchemy import Connection, Engine, Text, all_, any_, bindparam, delete, 
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.catalog.base import search_text
-from app.catalog.memory import read_parts
+from app.catalog.base import read_parts, search_text
 from app.catalog.postgres import engine_for, part_interfaces, parts
 from app.config import settings
 from app.models import Interface, Part

@@ -1,6 +1,11 @@
-"""The interface every catalog backend implements, and the matching rules they share."""
+"""What every catalog backend shares: the Catalog interface, the matching rules, and
+reading parts from a catalog JSON file."""
 
+import json
+from pathlib import Path
 from typing import Protocol
+
+from pydantic import TypeAdapter
 
 from app.models import Category, InterfaceType, LogicLevel, Part
 
@@ -41,3 +46,12 @@ def query_words(query: str | None) -> list[str]:
 def logic_matches(wanted: LogicLevel) -> tuple[LogicLevel, ...]:
     """Parts that accept both 3.3V and 5V match either level."""
     return (wanted, LogicLevel.TOLERANT)
+
+
+_parts_adapter = TypeAdapter(list[Part])
+
+
+def read_parts(path: Path) -> list[Part]:
+    """The parts in a catalog file (catalog/seed_parts.json), in file order."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return _parts_adapter.validate_python(raw["parts"])
