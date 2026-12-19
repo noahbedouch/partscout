@@ -17,9 +17,8 @@ from typing import Any
 from app.catalog import Catalog, MemoryCatalog
 from app.config import REPO_ROOT, settings
 from app.models import DesignResult, RunStats
-from app.tools import execute_tool
 from evals.cases import load_cases
-from evals.traces import final_calls, load_results, load_trace
+from evals.traces import accepted_final_answers, load_results, load_trace
 
 OUT_PATH = REPO_ROOT / "frontend" / "src" / "examples.json"
 
@@ -35,6 +34,22 @@ EXAMPLES = [
 ]
 
 
+def _stats(row: dict[str, Any]) -> RunStats:
+    """The run's stats for a case, from its results row."""
+    usage = row["usage"]
+    return RunStats(
+        model=row["model"],
+        iterations=row["iterations"],
+        tool_calls=row["tool_calls"],
+        input_tokens=usage["input"],
+        output_tokens=usage["output"],
+        cache_read_tokens=usage["cache_read"],
+        cache_write_tokens=usage["cache_write"],
+        rejected_submissions=row["rejected_submissions"],
+        verification_rounds=row["rejected_submissions"] + 1,
+    )
+
+
 def build(run_dir: Path, catalog: Catalog) -> dict[str, Any]:
     rows = {r["prompt_id"]: r for r in load_results(run_dir)}
     cases = {c.id: c for c in load_cases()}
@@ -42,32 +57,14 @@ def build(run_dir: Path, catalog: Catalog) -> dict[str, Any]:
     used: set[str] = set()
     for case_id, label in EXAMPLES:
         case, row = cases[case_id], rows[case_id]
-        trace = load_trace(run_dir, case_id)
-        result = None
-        for tool, tool_input in final_calls(trace):
-            if isinstance(tool_input, str):
-                continue
-            outcome = execute_tool(
-                tool, tool_input, catalog, project=case.prompt, budget_usd=case.effective_budget
-            )
-            if outcome.design is not None or outcome.infeasible is not None:
-                usage = row["usage"]
-                stats = RunStats(
-                    model=row["model"],
-                    iterations=row["iterations"],
-                    tool_calls=row["tool_calls"],
-                    input_tokens=usage["input"],
-                    output_tokens=usage["output"],
-                    cache_read_tokens=usage["cache_read"],
-                    cache_write_tokens=usage["cache_write"],
-                    rejected_submissions=row["rejected_submissions"],
-                    verification_rounds=row["rejected_submissions"] + 1,
-                )
-                result = DesignResult(
-                    design=outcome.design, infeasible=outcome.infeasible, stats=stats
-                )
-        if result is None:
+        accepted = list(accepted_final_answers(case, load_trace(run_dir, case_id), catalog))
+        if not accepted:
             raise SystemExit(f"{case_id}: the current code no longer accepts its saved answer")
+        # The last accepted answer, whatever its kind (unlike evals.replay.regrade).
+        outcome = accepted[-1]
+        result = DesignResult(
+            design=outcome.design, infeasible=outcome.infeasible, stats=_stats(row)
+        )
         if result.design:
             used |= {b.part_id for b in result.design.bom_lines}
         if result.infeasible:

@@ -17,9 +17,9 @@ from evals import run as run_module
 from evals.cases import Case, load_cases, load_reference
 from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
-from evals.replay import replay_run
+from evals.replay import regrade, replay_run
 from evals.run import main, run_suite, select_cases, summarize, wilson_interval
-from evals.traces import final_calls, rejections
+from evals.traces import accepted_final_answers, final_calls, rejections
 from tests.fakes import FakeClient, FakeResponse, FakeUsage, text, tool_call
 
 CASES = load_cases()
@@ -510,3 +510,17 @@ def test_replay_regrades_the_accepted_answer(catalog: Catalog, tmp_path: Path) -
     out = replay_run(tmp_path / "run", catalog, echo=lines.append)
     assert out["now_passed"] == 1 and out["rejected_submissions"] == 1
     assert "recorded 1/1 passed; current code 1/1" in lines[-1]
+
+
+@pytest.mark.parametrize("design_first", [True, False], ids=["design-first", "report-first"])
+def test_regrade_prefers_an_accepted_design_over_a_report(
+    catalog: Catalog, design_first: bool
+) -> None:
+    # Both answers are accepted; like app.agent.run_design, the design wins either way.
+    case = BY_ID["robot-car-basic"]
+    design, report = load_reference(case.id), load_reference("oled-desk-clock")
+    assert design is not None and report is not None
+    calls = [design, report] if design_first else [report, design]
+    trace = [{"role": "tool_call", "name": n, "content": json.dumps(i)} for n, i in calls]
+    assert len(list(accepted_final_answers(case, trace, catalog))) == 2
+    assert regrade(case, trace, catalog)

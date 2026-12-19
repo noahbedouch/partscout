@@ -14,11 +14,14 @@ the agent makes them (evals.run); this is only for re-reading saved runs.
 import json
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.tools import FINAL_TOOLS
+from app.catalog import Catalog
+from app.tools import FINAL_TOOLS, ToolOutcome, execute_tool
+from evals.cases import Case
 
 
 def results_path(run_dir: Path) -> Path:
@@ -101,6 +104,21 @@ def final_calls(trace: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any] |
     agent kept one of them (evals.replay picks it the same way); empty if the run ended
     without one (the iteration cap, a refusal)."""
     return [(name, _input(raw)) for name, raw in _walk(trace)[1] if name in FINAL_TOOLS]
+
+
+def accepted_final_answers(
+    case: Case, trace: list[dict[str, Any]], catalog: Catalog
+) -> Iterator[ToolOutcome]:
+    """Re-runs the last turn's final calls with the current code and yields each one it
+    accepts, in call order. Which one counts is the caller's rule."""
+    for tool, tool_input in final_calls(trace):
+        if isinstance(tool_input, str):
+            continue
+        outcome = execute_tool(
+            tool, tool_input, catalog, project=case.prompt, budget_usd=case.effective_budget
+        )
+        if outcome.design is not None or outcome.infeasible is not None:
+            yield outcome
 
 
 def rejection_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:

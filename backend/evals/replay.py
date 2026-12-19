@@ -28,8 +28,8 @@ from evals.run import RESULTS_DIR
 from evals.traces import (
     ISSUE_LINE,
     Rejection,
+    accepted_final_answers,
     checks_from_message,
-    final_calls,
     load_results,
     load_trace,
     rejection_summary,
@@ -53,12 +53,7 @@ def regrade(case: Case, trace: list[dict[str, Any]], catalog: Catalog) -> bool:
     the answer the way app.agent.run_design does: an accepted design wins over an
     accepted infeasibility report, and the later of two accepted ones is kept."""
     design = report = None
-    for tool, tool_input in final_calls(trace):
-        if isinstance(tool_input, str):
-            continue
-        outcome = execute_tool(
-            tool, tool_input, catalog, project=case.prompt, budget_usd=case.effective_budget
-        )
+    for outcome in accepted_final_answers(case, trace, catalog):
         design = outcome.design or design
         report = outcome.infeasible or report
     if design is not None:
