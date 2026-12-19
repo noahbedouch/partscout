@@ -12,7 +12,6 @@ DRIVEN_INTERFACES = {InterfaceType.DC_MOTOR, InterfaceType.STEPPER}
 @dataclass
 class Context:
     design: Design
-    catalog: Catalog
     parts: dict[str, Part] = field(default_factory=dict)  # BOM parts found in the catalog
     qty: dict[str, int] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
@@ -22,13 +21,17 @@ class Context:
 
     @classmethod
     def build(cls, design: Design, catalog: Catalog) -> "Context":
-        ctx = cls(design=design, catalog=catalog)
+        ctx = cls(design=design)
         for line in design.bom_lines:
             part = catalog.get(line.part_id)
             if part is not None:
                 ctx.parts[part.id] = part
                 ctx.qty[part.id] = ctx.qty.get(part.id, 0) + line.quantity
         return ctx
+
+    def units(self, part_id: str, quantity: int | None) -> int:
+        """Units of a part a connection covers: its quantity, or every unit on the BOM."""
+        return quantity or self.qty[part_id]
 
     def error(self, check: str, message: str) -> None:
         self.issues.append(Issue(check=check, severity="error", message=message))
@@ -67,3 +70,19 @@ def fmt_v(lo: float, hi: float) -> str:
 
 def fmt_ma(ma: float) -> str:
     return f"{ma / 1000:.2f}A" if ma >= 1000 else f"{ma:.0f}mA"
+
+
+def unique(issues: list[Issue]) -> list[Issue]:
+    """One finding per distinct message, in first-seen order: some checks run per
+    connection and can repeat."""
+    first: dict[tuple[str, str, str], Issue] = {}
+    for issue in issues:
+        first.setdefault((issue.check, issue.severity, issue.message), issue)
+    return list(first.values())
+
+
+def split_issues(issues: list[Issue]) -> tuple[list[Issue], list[Issue]]:
+    """(errors, warnings), each in the order found."""
+    errors = [i for i in issues if i.severity == "error"]
+    warnings = [i for i in issues if i.severity == "warning"]
+    return errors, warnings

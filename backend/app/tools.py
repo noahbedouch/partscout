@@ -37,9 +37,8 @@ from app.models import (
     SignalConnection,
     Subsystem,
 )
-from app.verify import power_steps, verify_design
-from app.verify.context import DRIVEN_INTERFACES, Context, fmt_ma, is_driven, provided, required
-from app.verify.power import check_power, supply_steps
+from app.verify import dry_run_power, split_issues, verify
+from app.verify.context import fmt_ma
 
 SEARCH_PARTS = "search_parts"
 GET_PART = "get_part"
@@ -565,9 +564,8 @@ def _submit(
         total_cost_usd=round(total, 2),
         budget_usd=budget_usd,
     )
-    issues = verify_design(design, catalog, budget_usd)
-    errors = [i for i in issues if i.severity == "error"]
-    warnings = [i for i in issues if i.severity == "warning"]
+    verification = verify(design, catalog, budget_usd)
+    errors, warnings = split_issues(verification.issues)
     if errors:
         lines = [f"- [{i.check}] {i.message}" for i in errors]
         if warnings:
@@ -579,7 +577,7 @@ def _submit(
             verified=True,
         )
     design.warnings = warnings
-    design.power_steps = power_steps(design, catalog)
+    design.power_steps = verification.steps()
     return ToolOutcome(
         f"Design accepted and verified. Catalog parts total ${design.total_cost_usd:.2f}.",
         design=design,
@@ -607,35 +605,8 @@ def _check_power(raw: dict[str, Any], catalog: Catalog, project: str) -> ToolOut
         output_settings=args.output_settings,
         total_cost_usd=0,
     )
-    ctx = Context.build(draft, catalog)
-    checker = check_power(ctx)
-    # Motor current and motor voltage are checked through driver -> motor links. A motor
-    # without one would silently count as drawing nothing, so say so as an error (the
-    # signal checks in submit_design reject it too). Only a link from a part that provides
-    # the interface the motor needs counts: current is added through drivers only.
-    for part in ctx.parts.values():
-        if not is_driven(part):
-            continue
-        linked = sum(
-            s.quantity or ctx.qty[part.id]
-            for s in args.signal_connections
-            if s.consumer == part.id
-            and s.interface in DRIVEN_INTERFACES
-            and s.provider in ctx.parts
-            and provided(ctx.parts[s.provider], s.interface) > 0
-            and required(part, s.interface) > 0
-        )
-        if linked < ctx.qty[part.id]:
-            ctx.error(
-                "motor_link",
-                f"{ctx.qty[part.id] - linked} of {ctx.qty[part.id]} {part.id} have no driver "
-                "link, so their current and voltage aren't checked; add the driver -> motor "
-                "signal_connection (dc_motor or stepper) from the driver that runs them",
-            )
-    # One line per distinct finding, as verify_design does.
-    unique = {(i.check, i.severity, i.message): i for i in ctx.issues}.values()
-    errors = [i for i in unique if i.severity == "error"]
-    warnings = [i for i in unique if i.severity == "warning"]
+    dry_run = dry_run_power(draft, catalog, args.signal_connections)
+    errors, warnings = split_issues(dry_run.issues)
     lines = [
         f"Power check: {len(errors)} error{'s' if len(errors) != 1 else ''}. This is a dry "
         "run; nothing is submitted."
@@ -645,7 +616,7 @@ def _check_power(raw: dict[str, Any], catalog: Catalog, project: str) -> ToolOut
         lines += [f"- [{i.check}] {i.message}" for i in errors]
     if warnings:
         lines += ["Warnings:"] + [f"- {i.message}" for i in warnings]
-    steps = supply_steps(checker)
+    steps = dry_run.steps()
     if steps:
         lines += ["Supplies (peak load / limit):"] + [supply_line(st) for st in steps]
     return ToolOutcome("\n".join(lines))

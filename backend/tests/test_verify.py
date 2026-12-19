@@ -3,8 +3,8 @@ from typing import Any
 import pytest
 
 from app.catalog import MemoryCatalog
-from app.models import Design, Interface, InterfaceType, Issue
-from app.verify import infer_budget, power_steps, verify_design
+from app.models import Design, Interface, InterfaceType, Issue, PowerStep
+from app.verify import infer_budget, split_issues, verify, verify_design
 from app.verify.context import Context
 from app.verify.power import PowerChecker
 from tests.designs import line, power, quadruped, robot_car, signal, submission
@@ -21,11 +21,12 @@ def build(sub: dict[str, Any], catalog: MemoryCatalog) -> Design:
 def check(
     sub: dict[str, Any], catalog: MemoryCatalog, budget: float | None = None
 ) -> tuple[list[Issue], list[Issue]]:
-    issues = verify_design(build(sub, catalog), catalog, budget)
-    return (
-        [i for i in issues if i.severity == "error"],
-        [i for i in issues if i.severity == "warning"],
-    )
+    return split_issues(verify_design(build(sub, catalog), catalog, budget))
+
+
+def steps_for(sub: dict[str, Any], catalog: MemoryCatalog) -> list[PowerStep]:
+    """The power wiring steps an accepted design gets."""
+    return verify(build(sub, catalog), catalog, None).steps()
 
 
 def checks(issues: list[Issue]) -> set[str]:
@@ -633,7 +634,7 @@ def test_infer_budget(prompt: str, expected: float | None) -> None:
 
 
 def test_power_steps_follow_the_verified_split(catalog: MemoryCatalog) -> None:
-    steps = power_steps(build(quadruped(2), catalog), catalog)
+    steps = steps_for(quadruped(2), catalog)
     by_source = {(s.source, s.source_unit): s for s in steps}
     battery = by_source[("lipo-2s-2200-25c", None)]
     assert battery.voltage == "6.4-8.4V"
@@ -651,7 +652,7 @@ def test_power_steps_follow_the_verified_split(catalog: MemoryCatalog) -> None:
 
 
 def test_power_steps_show_the_output_setting(catalog: MemoryCatalog) -> None:
-    steps = power_steps(build(buck_car(5.0), catalog), catalog)
+    steps = steps_for(buck_car(5.0), catalog)
     (buck,) = [s for s in steps if s.source == "lm2596-buck-module"]
     assert buck.voltage == "5V (set)"
 
@@ -755,7 +756,7 @@ def test_two_boards_each_on_their_own_regulator_pass(catalog: MemoryCatalog) -> 
         "across more units or supplies"
         for n in (1, 2)
     ]
-    steps = power_steps(build(rail_quad(2), catalog), catalog)
+    steps = steps_for(rail_quad(2), catalog)
     rails = [st for st in steps if st.source_output == RAIL]
     assert [(st.source_unit, st.voltage, st.peak_ma, st.max_estimated) for st in rails] == [
         (1, "5V", 4200, True),

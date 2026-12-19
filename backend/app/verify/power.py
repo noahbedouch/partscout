@@ -20,16 +20,15 @@ to dial in, so the verifier, the notes, and the UI can't disagree about it.
 import re
 from dataclasses import dataclass
 
-from app.catalog import Catalog
 from app.models import (
     Category,
-    Design,
     Part,
     PowerConnection,
     PowerInput,
     PowerLoad,
     PowerOutput,
     PowerStep,
+    SignalConnection,
 )
 from app.verify.context import (
     DRIVEN_INTERFACES,
@@ -39,6 +38,8 @@ from app.verify.context import (
     fmt_ma,
     fmt_v,
     is_driven,
+    provided,
+    required,
 )
 
 SWITCHING = {"buck", "boost", "buck-boost"}
@@ -821,16 +822,32 @@ def check_power(ctx: Context) -> PowerChecker:
     return checker
 
 
-def power_steps(design: Design, catalog: Catalog) -> list[PowerStep]:
-    """Power wiring instructions for an accepted design, one step per supply unit,
-    built from its verified connections and the same voltage and current numbers the
-    checks used."""
-    ctx = Context.build(design, catalog)
-    checker = PowerChecker(ctx)
-    checker.resolve_edges()
-    checker.resolve_settings()
-    checker.check_voltages()
-    return supply_steps(checker)
+def check_motor_links(ctx: Context, links: list[SignalConnection]) -> None:
+    """For drafts only (the check_power tool; submit_design's signal checks cover this).
+    Motor current and motor voltage are checked through driver -> motor links, so a
+    motor without one would silently count as drawing nothing. Only a link from a part
+    that provides the interface the motor needs counts: current is added through
+    drivers only."""
+    for part in ctx.parts.values():
+        if not is_driven(part):
+            continue
+        linked = sum(
+            ctx.units(part.id, s.quantity)
+            for s in links
+            if s.consumer == part.id
+            and s.interface in DRIVEN_INTERFACES
+            and s.provider in ctx.parts
+            and provided(ctx.parts[s.provider], s.interface) > 0
+            and required(part, s.interface) > 0
+        )
+        need = ctx.qty[part.id]
+        if linked < need:
+            ctx.error(
+                "motor_link",
+                f"{need - linked} of {need} {part.id} have no driver link, so their current "
+                "and voltage aren't checked; add the driver -> motor signal_connection "
+                "(dc_motor or stepper) from the driver that runs them",
+            )
 
 
 def supply_steps(checker: PowerChecker) -> list[PowerStep]:
