@@ -1,24 +1,9 @@
-"""Deterministic grading. No model calls: every check reads the design and the catalog.
+"""Deterministic grading: every check reads the answer and the catalog, with no model
+calls. evals/README.md has the table of checks and what each one means.
 
-A case passes when every check that applies to it passes:
-- outcome: solvable cases need a design; no_design cases need an accepted
-  report_infeasible. Giving up any other way (repeated rejections, the iteration cap,
-  a refusal) fails: the user gets no explanation.
-- reason / evidence (no_design): the report gives the case's reason, and for
-  over_budget the requested parts in its minimum_parts, counted only up to the
-  requested quantities, cost more than the budget. Any such subset proves the whole
-  request impossible, so the report needn't list every requirement; padding the list
-  with optional parts or inflated counts adds nothing.
-  For not_in_catalog, the report's missing list names one of the case's missing_any
-  words, so it reports the right absence.
-- parts_exist: every BOM part id is in the catalog (the tools should make this
-  impossible to fail; the check guards against that changing).
-- verified: re-running the verifier on the returned design finds no errors. This is
-  independent of the agent loop's own check, so it catches a design that slipped past.
-- budget: the BOM total, recomputed here from catalog prices, is within the case's
-  budget when it has one. Only catalog parts count: things the notes say to buy
-  elsewhere (wire, chassis, chargers) have no price, so the real build costs more.
-- requirements: each case requirement is met (see cases.Requirement).
+parts_exist should be impossible to fail (the tools only hand out catalog ids); it
+guards against that changing. verified re-runs the verifier independently of the agent
+loop's own check, so it catches a design that slipped past.
 """
 
 from dataclasses import dataclass, field
@@ -58,14 +43,15 @@ def _matching(lines: Lines, catalog: Catalog, req: Requirement) -> list[tuple[fl
     return out
 
 
-def _units(lines: Lines, catalog: Catalog, req: Requirement) -> int:
-    return sum(q for _, q in _matching(lines, catalog, req))
+def _catalog_cost(lines: Lines, catalog: Catalog) -> float:
+    """What the lines cost at catalog prices; unknown part ids count for nothing."""
+    return sum(part.price_usd * q for pid, q in lines if (part := catalog.get(pid)) is not None)
 
 
 def _missing(case: Case, lines: Lines, catalog: Catalog) -> list[str]:
     missing = []
     for req in case.requirements:
-        got = _units(lines, catalog, req)
+        got = sum(q for _, q in _matching(lines, catalog, req))
         if got < req.min_qty:
             missing.append(f"{req.label} (have {got}, need {req.min_qty})")
     return missing
@@ -97,9 +83,9 @@ def _grade_report(case: Case, report: Infeasibility, catalog: Catalog) -> Grade:
         if case.requirements:
             cost = _requested_cost(case, lines, catalog)
         else:
-            cost = sum(
-                part.price_usd * q for pid, q in lines if (part := catalog.get(pid)) is not None
-            )
+            # Every over_budget case lists requirements today. One without them has no
+            # way to tell requested parts from padding, so the whole report counts.
+            cost = _catalog_cost(lines, catalog)
         over = budget is not None and cost > budget
         if budget is not None and not over:
             details.append(f"the requested parts cost ${cost:.2f}, within ${budget:.2f}")
@@ -149,14 +135,8 @@ def grade(
 
     # Recomputed from catalog prices rather than read from the design, so a wrong
     # total can't hide cost from either the verifier's budget check or ours.
-    total = round(
-        sum(
-            part.price_usd * b.quantity
-            for b in design.bom_lines
-            if (part := catalog.get(b.part_id)) is not None
-        ),
-        2,
-    )
+    lines = [(b.part_id, b.quantity) for b in design.bom_lines]
+    total = round(_catalog_cost(lines, catalog), 2)
     if abs(total - design.total_cost_usd) > 0.005:
         details.append(f"design says ${design.total_cost_usd:.2f} but its parts cost ${total:.2f}")
 
@@ -179,7 +159,7 @@ def grade(
         if not checks["budget"]:
             details.append(f"catalog parts total ${total:.2f} is over the ${budget:.2f} budget")
 
-    missing = _missing(case, [(b.part_id, b.quantity) for b in design.bom_lines], catalog)
+    missing = _missing(case, lines, catalog)
     if case.requirements:
         checks["requirements"] = not missing
         details.extend(f"missing requirement: {m}" for m in missing)
