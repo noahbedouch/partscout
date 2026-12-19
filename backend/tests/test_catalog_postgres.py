@@ -2,8 +2,11 @@
 
 Skipped unless TEST_DATABASE_URL is set. These tests wipe that database, so they refuse
 to run unless its name ends in _test (CI starts one; locally, see the README). Never
-point it at the DATABASE_URL the app uses. The agent chooses parts from search results, so the two
-backends must agree exactly: same parts, same order.
+point it at the DATABASE_URL the app uses. The agent chooses parts from search results,
+so the two backends must agree exactly: same parts, same order.
+
+Each test starts from a freshly migrated database (empty_db, or loaded_db with the seed
+parts in it), so any one of them can run alone or in any order.
 """
 
 import itertools
@@ -13,11 +16,11 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from sqlalchemy import event, make_url, text
+from sqlalchemy import Engine, event, text
 
 from app.catalog import MemoryCatalog, open_catalog
 from app.catalog.load import load_parts
-from app.catalog.postgres import PostgresCatalog, engine_for, migrate
+from app.catalog.postgres import PostgresCatalog, engine_for, reset_schema
 from app.config import settings
 from app.models import Category, InterfaceType, LogicLevel, Part
 
@@ -25,24 +28,36 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL isn't set")
 
 
-def reset(url: str) -> None:
-    """Drop and recreate everything in the test database."""
-    name = make_url(url).database or ""
-    if not name.endswith("_test"):
-        raise RuntimeError(f"refusing to wipe database {name!r}: its name must end in _test")
-    with engine_for(url).begin() as conn:
-        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
-    migrate(url)
-
-
-@pytest.fixture(scope="module")
-def pg(catalog: MemoryCatalog) -> Iterator[PostgresCatalog]:
+def reset() -> None:
     assert URL is not None
-    reset(URL)
-    pg = PostgresCatalog.connect(URL)
-    load_parts(pg.engine, catalog.all())
-    yield pg
-    pg.engine.dispose()
+    reset_schema(URL, name_suffix="_test")
+
+
+@pytest.fixture
+def engine() -> Iterator[Engine]:
+    assert URL is not None
+    engine = engine_for(URL)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def empty_db(engine: Engine) -> Engine:
+    """The test database, migrated, with no parts."""
+    reset()
+    return engine
+
+
+@pytest.fixture
+def loaded_db(empty_db: Engine, catalog: MemoryCatalog) -> Engine:
+    """The test database, migrated, holding the seed catalog."""
+    load_parts(empty_db, catalog.all())
+    return empty_db
+
+
+@pytest.fixture
+def pg(loaded_db: Engine) -> PostgresCatalog:
+    return PostgresCatalog(loaded_db)
 
 
 def ids(parts: list[Part]) -> list[str]:
@@ -98,67 +113,53 @@ def test_price_ties_keep_catalog_order(pg: PostgresCatalog, catalog: MemoryCatal
     assert ids(pg.search(limit=100)) == ids(catalog.search(limit=100))
 
 
-def test_get_is_cached_briefly(catalog: MemoryCatalog) -> None:
-    assert URL is not None
+def test_get_is_cached_briefly(loaded_db: Engine, catalog: MemoryCatalog) -> None:
     now = [0.0]
-    pg = PostgresCatalog(engine_for(URL), clock=lambda: now[0])
+    pg = PostgresCatalog(loaded_db, clock=lambda: now[0])
     part = catalog.all()[0]
     assert pg.get(part.id) == part
-    with pg.engine.begin() as conn:
+    with loaded_db.begin() as conn:
         conn.execute(
             text("UPDATE parts SET data = jsonb_set(data, '{name}', '\"Renamed\"') WHERE id = :id"),
             {"id": part.id},
         )
-    try:
-        cached = pg.get(part.id)
-        assert cached is not None and cached.name == part.name
-        now[0] += PostgresCatalog.CACHE_SECONDS
-        fresh = pg.get(part.id)
-        assert fresh is not None and fresh.name == "Renamed"
-    finally:
-        load_parts(pg.engine, catalog.all())
-        pg.engine.dispose()
+    cached = pg.get(part.id)
+    assert cached is not None and cached.name == part.name
+    now[0] += PostgresCatalog.CACHE_SECONDS
+    fresh = pg.get(part.id)
+    assert fresh is not None and fresh.name == "Renamed"
 
 
-def test_reload_updates_and_prune_removes(catalog: MemoryCatalog) -> None:
-    assert URL is not None
-    reset(URL)
-    engine = engine_for(URL)
-    pg = PostgresCatalog(engine)
+def test_reload_updates_and_prune_removes(empty_db: Engine, catalog: MemoryCatalog) -> None:
+    pg = PostgresCatalog(empty_db)
     seed = catalog.all()
-    try:
-        load_parts(engine, seed)
-        load_parts(engine, seed)  # rerunning changes nothing
-        assert len(pg) == len(seed)
+    load_parts(empty_db, seed)
+    load_parts(empty_db, seed)  # rerunning changes nothing
+    assert len(pg) == len(seed)
 
-        cheaper = seed[0].model_copy(update={"price_usd": 0.01})
-        extra = seed[1].model_copy(update={"id": "temporary-part"})
-        assert load_parts(engine, [cheaper, *seed[1:], extra]) == 0
-        pg.clear_cache()
-        got = pg.get(seed[0].id)
-        assert got is not None and got.price_usd == 0.01
-        assert ids(pg.search(limit=1)) == [seed[0].id]
-        assert pg.get("temporary-part") is not None
+    cheaper = seed[0].model_copy(update={"price_usd": 0.01})
+    extra = seed[1].model_copy(update={"id": "temporary-part"})
+    assert load_parts(empty_db, [cheaper, *seed[1:], extra]) == 0
+    pg.clear_cache()
+    got = pg.get(seed[0].id)
+    assert got is not None and got.price_usd == 0.01
+    assert ids(pg.search(limit=1)) == [seed[0].id]
+    assert pg.get("temporary-part") is not None
 
-        assert load_parts(engine, seed, prune=True) == 1
-        pg.clear_cache()
-        assert pg.get("temporary-part") is None
-        assert len(pg) == len(seed)
-        with engine.connect() as conn:
-            orphans = conn.execute(
-                text("SELECT count(*) FROM part_interfaces WHERE part_id = 'temporary-part'")
-            ).scalar_one()
-        assert orphans == 0  # its interfaces went with it
-    finally:
-        reset(URL)
-        load_parts(engine, seed)
-        engine.dispose()
+    assert load_parts(empty_db, seed, prune=True) == 1
+    pg.clear_cache()
+    assert pg.get("temporary-part") is None
+    assert len(pg) == len(seed)
+    with empty_db.connect() as conn:
+        orphans = conn.execute(
+            text("SELECT count(*) FROM part_interfaces WHERE part_id = 'temporary-part'")
+        ).scalar_one()
+    assert orphans == 0  # its interfaces went with it
 
 
 def test_open_catalog_picks_the_backend(
-    monkeypatch: pytest.MonkeyPatch, catalog: MemoryCatalog
+    loaded_db: Engine, monkeypatch: pytest.MonkeyPatch, catalog: MemoryCatalog
 ) -> None:
-    assert URL is not None
     monkeypatch.setattr(settings, "database_url", None)
     assert isinstance(open_catalog(), MemoryCatalog)
 
@@ -166,67 +167,50 @@ def test_open_catalog_picks_the_backend(
     opened = open_catalog()
     assert isinstance(opened, PostgresCatalog)
     assert len(opened) == len(catalog)
+    opened.engine.dispose()
 
-    reset(URL)
-    try:
-        with pytest.raises(RuntimeError, match="empty"):
-            open_catalog()
-    finally:
-        load_parts(engine_for(URL), catalog.all())
+    reset()
+    with pytest.raises(RuntimeError, match="empty"):
+        open_catalog()
 
 
 def test_reset_refuses_a_database_not_named_for_tests() -> None:
     with pytest.raises(RuntimeError, match="refusing to wipe"):
-        reset("postgresql://user:pw@localhost:5432/partscout")
+        reset_schema("postgresql://user:pw@localhost:5432/partscout", name_suffix="_test")
 
 
-def test_cache_is_bounded(catalog: MemoryCatalog) -> None:
-    assert URL is not None
-    pg = PostgresCatalog(engine_for(URL))
+def test_cache_is_bounded(empty_db: Engine) -> None:
+    pg = PostgresCatalog(empty_db)
     pg.CACHE_SIZE = 3
-    try:
-        for i in range(10):
-            assert pg.get(f"missing-{i}") is None
-        assert list(pg._cache) == ["missing-7", "missing-8", "missing-9"]
-    finally:
-        pg.engine.dispose()
+    for i in range(10):
+        assert pg.get(f"missing-{i}") is None
+    assert list(pg._cache) == ["missing-7", "missing-8", "missing-9"]
 
 
-def test_cache_survives_concurrent_requests(catalog: MemoryCatalog) -> None:
+def test_cache_survives_concurrent_requests(loaded_db: Engine, catalog: MemoryCatalog) -> None:
     """Sync endpoints run on a thread pool, so gets race on the shared cache."""
-    assert URL is not None
-    pg = PostgresCatalog(engine_for(URL))
+    pg = PostgresCatalog(loaded_db)
     pg.CACHE_SIZE = 8
     known = [p.id for p in catalog.all()]
     lookups = [known[i % len(known)] if i % 3 else f"missing-{i}" for i in range(600)]
-    try:
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            got = list(pool.map(pg.get, lookups))
-        assert [p.id if p else None for p in got] == [
-            i if not i.startswith("missing-") else None for i in lookups
-        ]
-        assert len(pg._cache) <= pg.CACHE_SIZE
-    finally:
-        pg.engine.dispose()
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        got = list(pool.map(pg.get, lookups))
+    assert [p.id if p else None for p in got] == [
+        i if not i.startswith("missing-") else None for i in lookups
+    ]
+    assert len(pg._cache) <= pg.CACHE_SIZE
 
 
-def test_prune_refuses_an_empty_catalog(catalog: MemoryCatalog) -> None:
-    assert URL is not None
-    engine = engine_for(URL)
-    try:
-        with pytest.raises(ValueError, match="empty the catalog"):
-            load_parts(engine, [], prune=True)
-        assert len(PostgresCatalog(engine)) == len(catalog)
-    finally:
-        engine.dispose()
+def test_prune_refuses_an_empty_catalog(loaded_db: Engine, catalog: MemoryCatalog) -> None:
+    with pytest.raises(ValueError, match="empty the catalog"):
+        load_parts(loaded_db, [], prune=True)
+    assert len(PostgresCatalog(loaded_db)) == len(catalog)
 
 
-def test_prune_at_scale_uses_one_parameter(catalog: MemoryCatalog) -> None:
+def test_prune_at_scale_uses_one_parameter(loaded_db: Engine, catalog: MemoryCatalog) -> None:
     """The keep-list goes over as one array parameter, so 70k ids (more than the 65535
     parameters Postgres allows per statement) still work. Checked without writing 70k
     rows: capture the prune statement, then rerun it with 70k ids and roll back."""
-    assert URL is not None
-    engine = engine_for(URL)
     seed = catalog.all()
     seen: list[tuple[str, Any]] = []
 
@@ -234,20 +218,15 @@ def test_prune_at_scale_uses_one_parameter(catalog: MemoryCatalog) -> None:
         if statement.lstrip().upper().startswith("DELETE FROM PARTS"):
             seen.append((statement, params))
 
-    event.listen(engine, "before_cursor_execute", capture)
-    try:
-        assert load_parts(engine, seed, prune=True) == 0
-    finally:
-        event.remove(engine, "before_cursor_execute", capture)
+    event.listen(loaded_db, "before_cursor_execute", capture)
+    assert load_parts(loaded_db, seed, prune=True) == 0
+    event.remove(loaded_db, "before_cursor_execute", capture)
     assert len(seen) == 1
     statement, params = seen[0]
     assert list(params) == ["ids"] and len(params["ids"]) == len(seed)
 
     many = [p.id for p in seed] + [f"bulk-{i}" for i in range(70_000)]
-    try:
-        with engine.connect() as conn, conn.begin() as tx:
-            assert conn.exec_driver_sql(statement, {"ids": many}).rowcount == 0
-            tx.rollback()
-        assert len(PostgresCatalog(engine)) == len(seed)
-    finally:
-        engine.dispose()
+    with loaded_db.connect() as conn, conn.begin() as tx:
+        assert conn.exec_driver_sql(statement, {"ids": many}).rowcount == 0
+        tx.rollback()
+    assert len(PostgresCatalog(loaded_db)) == len(seed)

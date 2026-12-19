@@ -34,7 +34,9 @@ from sqlalchemy import (
     create_engine,
     exists,
     func,
+    make_url,
     select,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -98,6 +100,24 @@ def migrate(url: str) -> None:
     cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))  # configparser escaping
     cfg.attributes["configure_logger"] = False
     command.upgrade(cfg, "head")
+
+
+def reset_schema(url: str, *, name_suffix: str) -> None:
+    """Drop everything in the database at `url` and migrate it from scratch, for tests
+    and the benchmark. Refuses (RuntimeError) unless the database name ends in
+    `name_suffix`, so a mistyped URL can't wipe a real catalog."""
+    name = make_url(url).database or ""
+    if not name.endswith(name_suffix):
+        raise RuntimeError(
+            f"refusing to wipe database {name!r}: its name must end in {name_suffix}"
+        )
+    engine = engine_for(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    finally:
+        engine.dispose()
+    migrate(url)
 
 
 def _like_pattern(word: str) -> str:

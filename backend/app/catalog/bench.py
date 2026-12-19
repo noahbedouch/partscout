@@ -17,11 +17,11 @@ import statistics
 import time
 from typing import Any
 
-from sqlalchemy import make_url, text
+from sqlalchemy import text
 
 from app.catalog.load import load_parts
 from app.catalog.memory import read_parts
-from app.catalog.postgres import PostgresCatalog, engine_for, migrate
+from app.catalog.postgres import PostgresCatalog, engine_for, reset_schema
 from app.config import settings
 from app.models import Category, InterfaceType, LogicLevel, Part
 
@@ -68,14 +68,12 @@ def main() -> None:
     parser.add_argument("--parts", type=int, default=100_000)
     parser.add_argument("--explain", action="store_true", help="print each search's plan")
     args = parser.parse_args()
-    name = make_url(args.url).database or ""
-    if not name.endswith("_bench"):
-        raise SystemExit(f"refusing to wipe database {name!r}: its name must end in _bench")
+    try:
+        reset_schema(args.url, name_suffix="_bench")
+    except RuntimeError as exc:  # the database isn't named for benchmarking
+        raise SystemExit(str(exc)) from None
 
     engine = engine_for(args.url)
-    with engine.begin() as conn:
-        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
-    migrate(args.url)
     parts = synthetic_parts(args.parts)
     start = time.perf_counter()
     load_parts(engine, parts)
