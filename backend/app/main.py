@@ -1,6 +1,9 @@
 """FastAPI app and routes."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import cache
 from typing import Annotated
 
 import anthropic
@@ -23,16 +26,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_catalog: Catalog | None = None
 
-
+@cache
 def get_catalog() -> Catalog:
     """Open the catalog once, on first use: Postgres when DATABASE_URL is set, else the
     JSON file. Tests override this dependency."""
-    global _catalog
-    if _catalog is None:
-        _catalog = open_catalog()
-    return _catalog
+    return open_catalog()
 
 
 CatalogDep = Annotated[Catalog, Depends(get_catalog)]
@@ -91,28 +90,27 @@ def get_part(part_id: str, catalog: CatalogDep) -> Part:
 @app.post("/designs")
 def create_design(request: DesignRequest, catalog: CatalogDep, http: Request) -> DesignResult:
     if guard is None:
-        return _run(request, catalog)
+        with _design_errors():
+            return agent.run_design(request, catalog)
     try:
         guard.admit(visitor_of(http))
     except DemoLimit as exc:
         raise HTTPException(status_code=exc.status, detail=f"Not started: {exc}") from exc
     client = None
     try:
-        try:
+        with _design_errors():
             # No SDK retries: each retry would be a model call the meter never saw.
             client = guard.meter(agent.default_client(max_retries=0))
-        except anthropic.AnthropicError as exc:
-            raise HTTPException(status_code=503, detail=f"LLM client error: {exc}") from exc
-        return _run(request, catalog, client)
+            return agent.run_design(request, catalog, client=client)
     finally:
         guard.settle(client.spent_usd if client is not None else 0.0)
 
 
-def _run(
-    request: DesignRequest, catalog: Catalog, client: agent.LLMClient | None = None
-) -> DesignResult:
+@contextmanager
+def _design_errors() -> Iterator[None]:
+    """Turn a failed design run, or a client that can't be built, into an HTTP error."""
     try:
-        return agent.run_design(request, catalog, client=client)
+        yield
     except DemoLimit as exc:
         raise HTTPException(status_code=exc.status, detail=f"Stopped: {exc}") from exc
     except agent.AgentError as exc:
