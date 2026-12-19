@@ -15,6 +15,8 @@ import argparse
 import random
 import statistics
 import time
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from sqlalchemy import text
@@ -41,19 +43,21 @@ WORDS = ["alpha", "bravo", "delta", "omega", "nova", "flux", "pico", "quad"]
 def synthetic_parts(n: int) -> list[Part]:
     rng = random.Random(0)
     seed = read_parts(settings.catalog_path)
-    return [
-        seed[i % len(seed)].model_copy(
+    copies = []
+    for i in range(n):
+        template = seed[i % len(seed)]
+        copy = template.model_copy(
             update={
                 "id": f"bench-{i}",
-                "name": f"{seed[i % len(seed)].name} {rng.choice(WORDS)} {i}",
+                "name": f"{template.name} {rng.choice(WORDS)} {i}",
                 "price_usd": round(rng.uniform(0.2, 80), 2),
             }
         )
-        for i in range(n)
-    ]
+        copies.append(copy)
+    return copies
 
 
-def timed_ms(fn: Any, runs: int) -> list[float]:
+def timed_ms(fn: Callable[[], object], runs: int) -> list[float]:
     times = []
     for _ in range(runs):
         start = time.perf_counter()
@@ -87,7 +91,7 @@ def main() -> None:
     cases = {f"selective: one part, {last_words!r}": {"query": last_words}, **CASES}
     for label, case in cases.items():
         pg.search(**case)  # warm up
-        times = timed_ms(lambda case=case: pg.search(**case, limit=20), 20)
+        times = timed_ms(partial(pg.search, **case, limit=20), 20)
         print(f"{label:36} median {statistics.median(times):6.1f} ms, max {max(times):6.1f} ms")
         if args.explain:
             print(explain(pg, case))
@@ -96,7 +100,7 @@ def main() -> None:
     gets = []
     for i in rng.sample(range(args.parts), min(200, args.parts)):
         pg.clear_cache()
-        gets += timed_ms(lambda i=i: pg.get(f"bench-{i}"), 1)
+        gets += timed_ms(partial(pg.get, f"bench-{i}"), 1)
     print(f"{'get, uncached':36} median {statistics.median(gets):6.1f} ms")
     with engine.connect() as conn:
         size = conn.execute(text("SELECT pg_size_pretty(pg_database_size(current_database()))"))

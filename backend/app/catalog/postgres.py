@@ -17,7 +17,6 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
@@ -41,7 +40,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.catalog.base import logic_matches, query_words
+from app.config import REPO_ROOT
 from app.models import Category, InterfaceType, LogicLevel, Part
+
+ALEMBIC_INI = REPO_ROOT / "backend" / "alembic.ini"
 
 metadata = MetaData()
 
@@ -86,9 +88,6 @@ def engine_for(url: str) -> Engine:
         if url.startswith(prefix):
             url = "postgresql+psycopg://" + url[len(prefix) :]
     return create_engine(url, pool_pre_ping=True)
-
-
-ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 
 def migrate(url: str) -> None:
