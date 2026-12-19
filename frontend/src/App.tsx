@@ -91,22 +91,26 @@ export default function App() {
         </form>
         <div className="examples">
           <span className="caption">Or open a saved example (free, from a real run):</span>
-          {EXAMPLES.map((ex) => (
-            <button
-              key={ex.id}
-              type="button"
-              className={openExample?.id === ex.id ? 'chip active' : 'chip'}
-              disabled={submitting}
-              onClick={() => {
-                setPrompt(ex.prompt)
-                setResult(ex.result)
-                setOpenExample(ex)
-                setDesignError(null)
-              }}
-            >
-              {ex.label}
-            </button>
-          ))}
+          {EXAMPLES.map((ex) => {
+            const open = openExample?.id === ex.id
+            return (
+              <button
+                key={ex.id}
+                type="button"
+                className={open ? 'chip active' : 'chip'}
+                aria-pressed={open}
+                disabled={submitting}
+                onClick={() => {
+                  setPrompt(ex.prompt)
+                  setResult(ex.result)
+                  setOpenExample(ex)
+                  setDesignError(null)
+                }}
+              >
+                {ex.label}
+              </button>
+            )
+          })}
         </div>
         {openExample && (
           <p className="caption">
