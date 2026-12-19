@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Engine, event, make_url, text
 
 from app.catalog import MemoryCatalog, open_catalog
 from app.catalog.load import load_parts
@@ -177,6 +177,26 @@ def test_open_catalog_picks_the_backend(
 def test_reset_refuses_a_database_not_named_for_tests() -> None:
     with pytest.raises(RuntimeError, match="refusing to wipe"):
         reset_schema("postgresql://user:pw@localhost:5432/partscout", name_suffix="_test")
+
+
+def test_reset_checks_the_database_it_actually_connected_to() -> None:
+    """A query option can send the driver to another database than the URL path names;
+    the guard must judge the database the connection is really on. The other database
+    is a throwaway made here, so a broken guard can only ever wipe that."""
+    assert URL is not None
+    canary = "partscout_guard_canary"
+    admin = engine_for(URL).execution_options(isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f"DROP DATABASE IF EXISTS {canary}"))
+        conn.execute(text(f"CREATE DATABASE {canary}"))
+    try:
+        url = make_url(URL).set(query={"dbname": canary})
+        with pytest.raises(RuntimeError, match=f"refusing to wipe database '{canary}'"):
+            reset_schema(url.render_as_string(hide_password=False), name_suffix="_test")
+    finally:
+        with admin.connect() as conn:
+            conn.execute(text(f"DROP DATABASE IF EXISTS {canary} WITH (FORCE)"))
+        admin.dispose()
 
 
 def test_cache_is_bounded(empty_db: Engine) -> None:

@@ -11,9 +11,13 @@ from app.models import Category, InterfaceType, LogicLevel, Part
 
 
 class MemoryCatalog:
+    """The catalog held in memory. Treat the parts it returns as read-only: like the
+    Postgres catalog's search_text column, each part's search text is built once, when
+    the catalog is, so editing a part in place wouldn't change what a search finds.
+    (Tests that need a changed part build a new catalog.)"""
+
     def __init__(self, parts: list[Part]) -> None:
         self._parts: dict[str, Part] = {}
-        # Built once here rather than on every keyword search.
         self._search_text: dict[str, str] = {}
         for part in parts:
             if part.id in self._parts:

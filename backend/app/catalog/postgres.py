@@ -105,14 +105,20 @@ def reset_schema(url: str, *, name_suffix: str) -> None:
     """Drop everything in the database at `url` and migrate it from scratch, for tests
     and the benchmark. Refuses (RuntimeError) unless the database name ends in
     `name_suffix`, so a mistyped URL can't wipe a real catalog."""
-    name = make_url(url).database or ""
-    if not name.endswith(name_suffix):
-        raise RuntimeError(
-            f"refusing to wipe database {name!r}: its name must end in {name_suffix}"
-        )
+
+    def refuse_unless_suffixed(name: str) -> None:
+        if not name.endswith(name_suffix):
+            raise RuntimeError(
+                f"refusing to wipe database {name!r}: its name must end in {name_suffix}"
+            )
+
+    refuse_unless_suffixed(make_url(url).database or "")
     engine = engine_for(url)
     try:
         with engine.begin() as conn:
+            # Checked again on the live connection: URL query options (?dbname=...) can
+            # point the driver at a different database than the path names.
+            refuse_unless_suffixed(conn.execute(text("SELECT current_database()")).scalar_one())
             conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
     finally:
         engine.dispose()
