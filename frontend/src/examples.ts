@@ -17,7 +17,7 @@ interface ExamplesFile {
   parts: Part[]
 }
 
-const file = data as unknown as ExamplesFile
+const file = data as ExamplesFile
 
 export const EXAMPLES: Example[] = file.examples
 export const EXAMPLE_PARTS: Part[] = file.parts

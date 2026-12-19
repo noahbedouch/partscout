@@ -1,4 +1,5 @@
-// Types mirror backend/app/models.py. Keep them in sync by hand for now.
+// The API's JSON shapes, from backend/app/models.py. A deliberate subset: fields the UI
+// has no use for (power outputs, attributes, ...) are left out. Keep in sync by hand.
 
 export interface Interface {
   type: string
@@ -11,6 +12,15 @@ export interface PowerInput {
   max_v: number
 }
 
+export interface PartSpecs {
+  power_inputs: PowerInput[]
+  logic_level: string
+  current_typical_ma: number | null
+  current_peak_ma: number | null
+  interfaces_provided: Interface[]
+  interfaces_required: Interface[]
+}
+
 export interface Part {
   id: string
   name: string
@@ -20,14 +30,12 @@ export interface Part {
   price_usd: number
   url: string
   description: string
-  specs: {
-    power_inputs: PowerInput[]
-    logic_level: string
-    current_typical_ma: number | null
-    current_peak_ma: number | null
-    interfaces_provided: Interface[]
-    interfaces_required: Interface[]
-  }
+  specs: PartSpecs
+}
+
+export interface Subsystem {
+  name: string
+  purpose: string
 }
 
 export interface BOMLine {
@@ -86,7 +94,7 @@ export interface Issue {
 
 export interface Design {
   project: string
-  subsystems: { name: string; purpose: string }[]
+  subsystems: Subsystem[]
   bom_lines: BOMLine[]
   power_connections: PowerConnection[]
   signal_connections: SignalConnection[]
@@ -126,20 +134,10 @@ export interface Infeasibility {
 }
 
 // Exactly one of design and infeasible is set.
-export interface DesignResult {
-  design: Design | null
-  infeasible: Infeasibility | null
-  stats: RunStats
-}
-
-export class ApiError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
+export type DesignResult = (
+  | { design: Design; infeasible: null }
+  | { design: null; infeasible: Infeasibility }
+) & { stats: RunStats }
 
 const BASE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
 
@@ -158,7 +156,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // response had no JSON body; keep statusText
     }
-    throw new ApiError(resp.status, detail)
+    throw new Error(detail)
   }
   return (await resp.json()) as T
 }
