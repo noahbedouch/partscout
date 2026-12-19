@@ -14,7 +14,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
 
     anthropic_api_key: str = ""
-    # Cheap model while developing; switch to claude-sonnet-5-5 for demos and evals.
+    # The only model app.pricing.PRICES has a price for. Others work for local
+    # development, but the demo spend guard and live evals refuse a model without a
+    # price, so add its price there before switching.
     anthropic_model: str = "claude-haiku-5-5"
     agent_max_iterations: int = 10
 
