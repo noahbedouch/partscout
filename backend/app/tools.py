@@ -47,6 +47,110 @@ SUBMIT_DESIGN = "submit_design"
 REPORT_INFEASIBLE = "report_infeasible"
 FINAL_TOOLS = {SUBMIT_DESIGN, REPORT_INFEASIBLE}
 
+# Wiring schemas that check_power and submit_design share.
+_POWER_CONNECTIONS: dict[str, Any] = {
+    "type": "array",
+    "description": (
+        "The power tree: each entry feeds one part's power input from another "
+        "part's power output (battery -> regulator, regulator -> servos, board "
+        "3.3V pin -> sensor). Every power input of every part needs a source, "
+        "except motors on a motor driver: they draw through the driver, so "
+        "power the driver's motor supply instead. On boards with several inputs "
+        "(USB or VIN) one is enough."
+    ),
+    "items": {
+        "type": "object",
+        "properties": {
+            "source": {"type": "string", "description": "Part id supplying power."},
+            "source_output": {
+                "type": "string",
+                "description": "Exact name of the source's power output.",
+            },
+            "source_unit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": (
+                    "Which unit of the source feeds this, when the BOM has "
+                    "more than one (1 = first). Each unit is checked against "
+                    "its own current limit."
+                ),
+            },
+            "load": {"type": "string", "description": "Part id being powered."},
+            "load_input": {
+                "type": "string",
+                "description": "Exact name of the load's power input.",
+            },
+            "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "description": (
+                    "How many units of the load this feeds. Omit for all of "
+                    "them; use it to split loads across several sources."
+                ),
+            },
+        },
+        "required": ["source", "source_output", "load", "load_input"],
+        "additionalProperties": False,
+    },
+}
+_SIGNAL_CONNECTIONS: dict[str, Any] = {
+    "type": "array",
+    "description": (
+        "Which part provides each interface a part requires: controller pwm -> "
+        "motor driver, servo driver pwm -> servos, controller i2c -> sensor, motor "
+        "driver dc_motor -> motors. Every required interface needs a provider."
+    ),
+    "items": {
+        "type": "object",
+        "properties": {
+            "provider": {"type": "string", "description": "Part id providing."},
+            "consumer": {"type": "string", "description": "Part id using it."},
+            "interface": {
+                "type": "string",
+                "enum": [i.value for i in InterfaceType],
+            },
+            "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "description": (
+                    "Consumer units served, not pins: each unit gets the "
+                    "count it requires. Omit for all of them."
+                ),
+            },
+        },
+        "required": ["provider", "consumer", "interface"],
+        "additionalProperties": False,
+    },
+}
+_OUTPUT_SETTINGS: dict[str, Any] = {
+    "type": "array",
+    "description": (
+        "The voltage each adjustable output is set to (e.g. an LM2596 buck): "
+        "required for every adjustable output that feeds a load, and not "
+        "allowed on fixed ones. The verifier checks loads against this "
+        "voltage and shows it to the builder, so don't put voltage-setting "
+        "instructions in the notes."
+    ),
+    "items": {
+        "type": "object",
+        "properties": {
+            "part_id": {"type": "string"},
+            "output": {
+                "type": "string",
+                "description": "Exact name of the adjustable power output.",
+            },
+            "voltage": {"type": "number", "exclusiveMinimum": 0},
+            "unit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Which unit, if the BOM has several. Omit for all.",
+            },
+        },
+        "required": ["part_id", "output", "voltage"],
+        "additionalProperties": False,
+    },
+}
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": SEARCH_PARTS,
@@ -104,6 +208,41 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": CHECK_POWER,
+        "description": (
+            "Dry-run the verifier's power checks on a draft before submitting: voltages, "
+            "every part powered, and current. Returns any power errors and warnings, plus "
+            "each supply output's peak load against its limit. It finishes nothing and "
+            "doesn't count as a submission; submit_design still checks everything. Send the "
+            "parts with quantities, power_connections, output_settings, and the motor "
+            "driver -> motor signal_connections (dc_motor, stepper), in the same format as "
+            "submit_design: motor current is counted through those links."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "bom_lines": {
+                    "type": "array",
+                    "description": "The draft's parts, one line per distinct part.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "part_id": {"type": "string"},
+                            "quantity": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["part_id", "quantity"],
+                        "additionalProperties": False,
+                    },
+                },
+                "power_connections": _POWER_CONNECTIONS,
+                "output_settings": _OUTPUT_SETTINGS,
+                "signal_connections": _SIGNAL_CONNECTIONS,
+            },
+            "required": ["bom_lines", "power_connections"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": SUBMIT_DESIGN,
         "description": (
             "Submit the finished design, including how it is wired. A verifier checks voltages, "
@@ -149,108 +288,9 @@ TOOLS: list[dict[str, Any]] = [
                         "additionalProperties": False,
                     },
                 },
-                "power_connections": {
-                    "type": "array",
-                    "description": (
-                        "The power tree: each entry feeds one part's power input from another "
-                        "part's power output (battery -> regulator, regulator -> servos, board "
-                        "3.3V pin -> sensor). Every power input of every part needs a source, "
-                        "except motors on a motor driver: they draw through the driver, so "
-                        "power the driver's motor supply instead. On boards with several inputs "
-                        "(USB or VIN) one is enough."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "source": {"type": "string", "description": "Part id supplying power."},
-                            "source_output": {
-                                "type": "string",
-                                "description": "Exact name of the source's power output.",
-                            },
-                            "source_unit": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": (
-                                    "Which unit of the source feeds this, when the BOM has "
-                                    "more than one (1 = first). Each unit is checked against "
-                                    "its own current limit."
-                                ),
-                            },
-                            "load": {"type": "string", "description": "Part id being powered."},
-                            "load_input": {
-                                "type": "string",
-                                "description": "Exact name of the load's power input.",
-                            },
-                            "quantity": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": (
-                                    "How many units of the load this feeds. Omit for all of "
-                                    "them; use it to split loads across several sources."
-                                ),
-                            },
-                        },
-                        "required": ["source", "source_output", "load", "load_input"],
-                        "additionalProperties": False,
-                    },
-                },
-                "signal_connections": {
-                    "type": "array",
-                    "description": (
-                        "Which part provides each interface a part requires: controller pwm -> "
-                        "motor driver, servo driver pwm -> servos, controller i2c -> sensor, motor "
-                        "driver dc_motor -> motors. Every required interface needs a provider."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "provider": {"type": "string", "description": "Part id providing."},
-                            "consumer": {"type": "string", "description": "Part id using it."},
-                            "interface": {
-                                "type": "string",
-                                "enum": [i.value for i in InterfaceType],
-                            },
-                            "quantity": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": (
-                                    "Consumer units served, not pins: each unit gets the "
-                                    "count it requires. Omit for all of them."
-                                ),
-                            },
-                        },
-                        "required": ["provider", "consumer", "interface"],
-                        "additionalProperties": False,
-                    },
-                },
-                "output_settings": {
-                    "type": "array",
-                    "description": (
-                        "The voltage each adjustable output is set to (e.g. an LM2596 buck): "
-                        "required for every adjustable output that feeds a load, and not "
-                        "allowed on fixed ones. The verifier checks loads against this "
-                        "voltage and shows it to the builder, so don't put voltage-setting "
-                        "instructions in the notes."
-                    ),
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "part_id": {"type": "string"},
-                            "output": {
-                                "type": "string",
-                                "description": "Exact name of the adjustable power output.",
-                            },
-                            "voltage": {"type": "number", "exclusiveMinimum": 0},
-                            "unit": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": "Which unit, if the BOM has several. Omit for all.",
-                            },
-                        },
-                        "required": ["part_id", "output", "voltage"],
-                        "additionalProperties": False,
-                    },
-                },
+                "power_connections": _POWER_CONNECTIONS,
+                "signal_connections": _SIGNAL_CONNECTIONS,
+                "output_settings": _OUTPUT_SETTINGS,
                 "notes": {
                     "type": "array",
                     "description": (
@@ -315,47 +355,6 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
-# check_power takes the same power_connections and output_settings as submit_design.
-_SUBMIT_PROPS = next(t for t in TOOLS if t["name"] == SUBMIT_DESIGN)["input_schema"]["properties"]
-TOOLS.insert(
-    2,
-    {
-        "name": CHECK_POWER,
-        "description": (
-            "Dry-run the verifier's power checks on a draft before submitting: voltages, "
-            "every part powered, and current. Returns any power errors and warnings, plus "
-            "each supply output's peak load against its limit. It finishes nothing and "
-            "doesn't count as a submission; submit_design still checks everything. Send the "
-            "parts with quantities, power_connections, output_settings, and the motor "
-            "driver -> motor signal_connections (dc_motor, stepper), in the same format as "
-            "submit_design: motor current is counted through those links."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "bom_lines": {
-                    "type": "array",
-                    "description": "The draft's parts, one line per distinct part.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "part_id": {"type": "string"},
-                            "quantity": {"type": "integer", "minimum": 1},
-                        },
-                        "required": ["part_id", "quantity"],
-                        "additionalProperties": False,
-                    },
-                },
-                "power_connections": _SUBMIT_PROPS["power_connections"],
-                "output_settings": _SUBMIT_PROPS["output_settings"],
-                "signal_connections": _SUBMIT_PROPS["signal_connections"],
-            },
-            "required": ["bom_lines", "power_connections"],
-            "additionalProperties": False,
-        },
-    },
-)
-
 
 @dataclass
 class ToolOutcome:
@@ -382,13 +381,14 @@ class _GetPartInput(BaseModel):
     part_id: str
 
 
-class _FinalInput(BaseModel):
-    """Final-answer tool input. Models sometimes send a list field as a JSON-encoded
-    string instead of a list, either just that list ('[{...}]') or that list with the
-    rest of the input spilled in after it ('[{...}], "notes": [...]'). Both are decoded
-    rather than bouncing the whole submission. A spill is only taken when every key in
-    it is a field of this tool that the input doesn't already have. Anything else is
-    left for validation to reject."""
+class _ListFieldsInput(BaseModel):
+    """Input for the tools with list fields (check_power and both final answers).
+
+    Models sometimes send a list field as a JSON-encoded string instead of a list,
+    either just that list ('[{...}]') or that list with the rest of the input spilled
+    in after it ('[{...}], "notes": [...]'). Both are decoded rather than bouncing the
+    whole call. A spill is only taken when every key in it is a field of this tool that
+    the input doesn't already have. Anything else is left for validation to reject."""
 
     @model_validator(mode="before")
     @classmethod
@@ -420,7 +420,7 @@ def _json_or_none(text: str) -> Any:
         return None
 
 
-class _SubmitInput(_FinalInput):
+class _SubmitInput(_ListFieldsInput):
     subsystems: list[Subsystem] = Field(min_length=1)
     bom_lines: list[BOMLine] = Field(min_length=1)
     power_connections: list[PowerConnection] = []
@@ -434,14 +434,14 @@ class _DraftLine(BaseModel):
     quantity: int = Field(ge=1)
 
 
-class _CheckPowerInput(_FinalInput):
+class _CheckPowerInput(_ListFieldsInput):
     bom_lines: list[_DraftLine] = Field(min_length=1)
     power_connections: list[PowerConnection] = []
     output_settings: list[OutputSetting] = []
     signal_connections: list[SignalConnection] = []
 
 
-class _InfeasibleInput(_FinalInput):
+class _InfeasibleInput(_ListFieldsInput):
     reason: str
     explanation: str = Field(min_length=1)
     minimum_parts: list[PartQuantity] = []
@@ -461,9 +461,9 @@ def summarize_part(part: Part) -> dict[str, Any]:
     if s.logic_supply is not None:
         summary["logic_level_follows"] = s.logic_supply
     if s.power_inputs:
+        # Only `optional` has a default, so it shows only on inputs that are optional.
         summary["power_inputs"] = [
             p.model_dump(include={"name", "min_v", "max_v", "optional"}, exclude_defaults=True)
-            | {"name": p.name, "min_v": p.min_v, "max_v": p.max_v}
             for p in s.power_inputs
         ]
         if len(s.power_inputs) > 1:
@@ -482,7 +482,6 @@ def summarize_part(part: Part) -> dict[str, Any]:
                     "fed_by",
                     "current_estimated",
                 },
-                exclude_none=True,
                 exclude_defaults=True,
             )
             for o in s.power_outputs
@@ -631,11 +630,11 @@ def supply_line(st: PowerStep) -> str:
         else f"{ld.part_id} '{ld.input}'"
         for ld in st.loads
     )
-    share = f" ({st.peak_ma / st.max_ma:.0%})" if st.max_ma else ""
     estimate = ", estimated limit" if st.max_estimated else ""
     return (
         f"- {st.source}{unit} '{st.source_output}' at {st.voltage}: "
-        f"{fmt_ma(st.peak_ma)} / {fmt_ma(st.max_ma)}{share}{estimate} -> {loads}"
+        f"{fmt_ma(st.peak_ma)} / {fmt_ma(st.max_ma)} ({st.peak_ma / st.max_ma:.0%})"
+        f"{estimate} -> {loads}"
     )
 
 
@@ -684,9 +683,12 @@ def _report_infeasible(
             return rejected("say what the catalog is missing in `missing`")
         # Code can't prove an absence, but it can refuse one a keyword search disproves.
         for item in missing:
-            hits = catalog.get(item.lower()) or catalog.search(query=item, limit=3)
-            if hits:
-                matches = [hits.id] if isinstance(hits, Part) else [h.id for h in hits]
+            exact = catalog.get(item.lower())
+            if exact is not None:
+                matches = [exact.id]
+            else:
+                matches = [p.id for p in catalog.search(query=item, limit=3)]
+            if matches:
                 return rejected(
                     f"the catalog has parts matching {item!r}: {', '.join(matches)}; check "
                     "whether they fit, or name what's missing more precisely"
