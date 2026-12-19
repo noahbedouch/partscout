@@ -17,12 +17,13 @@ output_settings. That one number is what the checks use and what the builder is 
 to dial in, so the verifier, the notes, and the UI can't disagree about it.
 """
 
-import re
+from collections import Counter
 from dataclasses import dataclass
 
 from app.models import (
     Category,
     Part,
+    PartSpecs,
     PowerConnection,
     PowerInput,
     PowerLoad,
@@ -41,72 +42,19 @@ from app.verify.context import (
     provided,
     required,
 )
+from app.verify.notes import check_note_pooling, check_note_settings
 
 SWITCHING = {"buck", "boost", "buck-boost"}
 DEFAULT_EFFICIENCY = 0.85
 MIN_RUNTIME_MINUTES = 15
-# Notes that tell the builder to join supply outputs: "wire both regulators in
-# parallel", "tie the 5V outputs together", "join both regulator outputs". A text
-# heuristic, checked per clause; the dependable wiring is the generated power_steps.
-CLAUSE_BREAK = re.compile(r"(?<!\d)\.|\.(?!\d)|[;()\n]")  # keeps "3.3V" whole
-PARALLEL = re.compile(r"\bparallel\b", re.IGNORECASE)
-# "in parallel" joins supplies only when the clause names more than one: plural supplies
-# or outputs ("both regulators in parallel"), or one supply paralleled with another ("the
-# buck in parallel with the UBEC"). "Powered from the 5V output in parallel with the Uno"
-# is loads sharing one supply, which the connections already check.
-SEVERAL_SUPPLIES = re.compile(
-    r"\b(?:regulators|bucks|supplies|ubecs|packs|batteries|outputs|rails)\b"
-    r"|\bparallel\s+with\b[^,;]*?\b(?:regulator|buck|supply|ubec|pack|battery|output|rail)s?\b",
-    re.IGNORECASE,
-)
-TOGETHER = re.compile(
-    r"\b(?:tie|tied|ties|tying|connect\w*|wire[ds]?|join\w*|combin\w*|bridg\w*|merg\w*|"
-    r"short\w*)\b.*\b(?:together\b|same\s+(?:rail|terminal|header|bus|node|v\+))",
-    re.IGNORECASE,
-)
-JOIN_OUTPUTS = re.compile(
-    r"\b(?:join\w*|combin\w*|bridg\w*|merg\w*|short\w*)\b.*\boutputs\b", re.IGNORECASE
-)
-SUPPLY_WORDS = re.compile(
-    r"\b(?:regulators?|supply|supplies|outputs?|rails?|vout|batter(?:y|ies)|packs?|ubecs?|bucks?)\b",
-    re.IGNORECASE,
-)
-# What makes a tie about power rather than ground: it names outputs or a rail.
-OUTPUT_WORDS = re.compile(r"\b(?:outputs?|rails?|vout)\b|\bv\+", re.IGNORECASE)
-GROUND_WORDS = re.compile(r"\b(?:grounds?|gnd)\b", re.IGNORECASE)
-# A prohibition right before the joining verb ("do not wire them in parallel"), not a
-# reason elsewhere in the sentence ("to avoid brownouts, wire them in parallel").
-NEGATION = re.compile(
-    r"\b(?:do not|don't|never|avoid|must not|should not|shouldn't|no need to)\s+"
-    r"(?:\w+\s+){0,2}?(?:wir|ti|ty|connect|join|combin|bridg|merg|short|parallel|put|run)\w*",
-    re.IGNORECASE,
-)
-
-
-def joins_supplies(clause: str) -> bool:
-    """Does this clause tell the builder to join power outputs together?"""
-    if not SUPPLY_WORDS.search(clause) or NEGATION.search(clause):
-        return False
-    if PARALLEL.search(clause) and SEVERAL_SUPPLIES.search(clause):
-        return True
-    if JOIN_OUTPUTS.search(clause):
-        return True
-    if TOGETHER.search(clause):
-        # "Tie all the grounds together" is good practice; it's only pooling when the
-        # clause is about outputs, rails, or voltages too.
-        return not GROUND_WORDS.search(clause) or bool(OUTPUT_WORDS.search(clause))
-    return False
-
-
-# "set the LM2596 to 5.5V", "adjust it to 12 V": a voltage someone is told to dial in.
-SET_TO_VOLTS = re.compile(
-    r"\b(?:set|adjust|trim|dial|tune)\w*\b[^.;]*?\bto\s+\d+(?:\.\d+)?\s*v\b", re.IGNORECASE
-)
 USABLE_BATTERY_FRACTION = 0.8
 # Share of an estimated (unrated) current limit a peak can reach before it's flagged as
 # too close. Peaks already assume every motor and servo stalls at once, so this warns
 # rather than rejects.
 ESTIMATE_MARGIN = 0.8
+
+# One unit's power output: (source id, output name, unit).
+OutputKey = tuple[str, str, int]
 
 
 @dataclass
@@ -119,7 +67,7 @@ class Edge:
     source_unit: int  # which unit of the source (1-based) feeds this connection
 
     @property
-    def key(self) -> tuple[str, str, int]:
+    def key(self) -> OutputKey:
         return (self.source.id, self.output.name, self.source_unit)
 
 
@@ -128,15 +76,53 @@ class Draw:
     typical: float = 0.0
     peak: float = 0.0
 
+    @classmethod
+    def of(cls, specs: PartSpecs) -> "Draw":
+        """A part's own draw. With no peak listed, its typical draw is its peak."""
+        typical = specs.current_typical_ma or 0
+        return cls(typical, specs.current_peak_ma or typical)
+
     def add(self, other: "Draw", scale: float = 1.0) -> None:
         self.typical += other.typical * scale
         self.peak += other.peak * scale
+
+    def scaled(self, n: float) -> "Draw":
+        return Draw(self.typical * n, self.peak * n)
+
+
+def adjustable(part: Part, out: PowerOutput) -> bool:
+    return bool(part.specs.attributes.get("adjustable")) and out.min_v < out.max_v
+
+
+def own_input(part: Part, inp: PowerInput) -> bool:
+    """Does this input carry the part's own draw? (On multi-rail parts: the logic rail.)"""
+    inputs = part.specs.power_inputs
+    if part.specs.power_inputs_any_of or len(inputs) == 1:
+        return True
+    return inp.name == min(inputs, key=lambda i: i.max_v).name
+
+
+def motor_input(part: Part, inp: PowerInput) -> bool:
+    """Does this input carry motor current? (On multi-rail drivers: the high-voltage rail.)"""
+    inputs = part.specs.power_inputs
+    if len(inputs) == 1:
+        return True
+    return inp.name == max(inputs, key=lambda i: i.max_v).name
+
+
+def number_attr(part: Part, key: str, default: float) -> float:
+    """An attribute that must be a number (attributes are untyped in the catalog)."""
+    value = part.specs.attributes.get(key, default)
+    assert isinstance(value, (int, float))
+    return value
 
 
 class PowerChecker:
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
         self.edges: list[Edge] = []
+        # The same edges grouped by the output feeding them, in connection order.
+        self.by_output: dict[OutputKey, list[Edge]] = {}
         # Connections from a multi-unit source with no source_unit. They get one error
         # asking for the unit and stay out of voltage and current checks, but still count
         # as wiring, so the same mistake isn't reported again as unpowered parts or an
@@ -146,11 +132,12 @@ class PowerChecker:
         # have: (load id, load input if it exists, units). Coverage counts them as
         # attempted feeds, so a typo isn't reported again as an unpowered part.
         self.misnamed: list[tuple[str, PowerInput | None, int]] = []
-        # (source id, output name, unit) -> volts that output runs at
-        self.set_voltage: dict[tuple[str, str, int], float] = {}
-        self._output_load: dict[tuple[str, str, int], Draw] = {}
-        # (source id, output name, unit) -> volts the design sets an adjustable output to
-        self.settings: dict[tuple[str, str, int], float] = {}
+        # Volts the design sets each adjustable output to.
+        self.settings: dict[OutputKey, float] = {}
+        # Volts each output in use runs at, as the current checks see it (for an
+        # adjustable output: its setting, or the highest it could be set to).
+        self.output_v: dict[OutputKey, float] = {}
+        self._output_load: dict[OutputKey, Draw] = {}
 
     # ---- wiring ---------------------------------------------------------------
 
@@ -167,8 +154,7 @@ class PowerChecker:
             output = find_output(source, c.source_output)
             inp = find_input(load, c.load_input)
             if output is None or inp is None:
-                units = c.quantity or ctx.qty[load.id]
-                self.misnamed.append((load.id, inp, units))
+                self.misnamed.append((load.id, inp, ctx.units(load.id, c.quantity)))
             if output is None:
                 names = [o.name for o in source.specs.power_outputs]
                 ctx.error(
@@ -199,12 +185,18 @@ class PowerChecker:
                     f"{ctx.qty[load.id]}",
                 )
                 continue
-            unit = self._source_unit(c, source)
-            if unit is not None:
-                self.edges.append(Edge(c, source, output, load, inp, unit))
-            elif c.source_unit is None:
+            count = ctx.qty[source.id]
+            if c.source_unit is None and count > 1:
+                # Reported once per source, after the loop.
                 self.unassigned.append(Edge(c, source, output, load, inp, 0))
                 no_unit.setdefault(source.id, []).append((row, c))
+            elif c.source_unit is not None and c.source_unit > count:
+                ctx.error(
+                    "power_wiring",
+                    f"source_unit {c.source_unit} for {source.id}, but the BOM has only {count}",
+                )
+            else:
+                self.edges.append(Edge(c, source, output, load, inp, c.source_unit or 1))
         for source_id, rows in no_unit.items():
             count = ctx.qty[source_id]
             listed = "; ".join(
@@ -219,19 +211,8 @@ class PowerChecker:
                 f"comes from, on these power_connections out of it: {listed}. One load unit "
                 "can't draw from two separate supplies.",
             )
-
-    def _source_unit(self, c: PowerConnection, source: Part) -> int | None:
-        count = self.ctx.qty[source.id]
-        if c.source_unit is None:
-            # Several units and no unit given: resolve_edges reports these together.
-            return 1 if count == 1 else None
-        if c.source_unit > count:
-            self.ctx.error(
-                "power_wiring",
-                f"source_unit {c.source_unit} for {source.id}, but the BOM has only {count}",
-            )
-            return None
-        return c.source_unit
+        for e in self.edges:
+            self.by_output.setdefault(e.key, []).append(e)
 
     @property
     def wiring(self) -> list[Edge]:
@@ -242,7 +223,7 @@ class PowerChecker:
         return f"{source.id} #{unit}" if self.ctx.qty[source.id] > 1 else source.id
 
     def units(self, edge: Edge) -> int:
-        return edge.conn.quantity or self.ctx.qty[edge.load.id]
+        return self.ctx.units(edge.load.id, edge.conn.quantity)
 
     # ---- adjustable output settings -------------------------------------------------
 
@@ -260,7 +241,7 @@ class PowerChecker:
                     "output_setting", f"{part.id} has no power output {st.output!r}; it has {names}"
                 )
                 continue
-            if not self.adjustable(part, out):
+            if not adjustable(part, out):
                 ctx.error(
                     "output_setting",
                     f"{part.id} '{out.name}' is fixed at {fmt_v(out.min_v, out.max_v)}; remove "
@@ -290,58 +271,31 @@ class PowerChecker:
                     )
                 self.settings[key] = st.voltage
 
-    def check_note_pooling(self) -> None:
-        """The verifier checks every supply unit on its own, with the loads its
-        connections give it. A note telling the builder to join supply outputs would
-        wire something nobody checked (two regulators fighting, a load drawing from
-        both), so it's rejected. This is a text heuristic; the dependable wiring is the
-        generated power_steps."""
-        for note in self.ctx.design.notes:
-            for clause in CLAUSE_BREAK.split(note):
-                if joins_supplies(clause):
-                    self.ctx.error(
-                        "power_wiring",
-                        f"a note tells the builder to join power outputs ({clause.strip()!r}); "
-                        "each supply only feeds what its power_connections say, so drop "
-                        "power routing from the notes",
-                    )
-                    break
-
-    def check_note_settings(self) -> None:
-        """Notes are free text from the model. Once a design has output settings, those
-        are the only place a voltage to dial in may appear (the UI shows them), so a note
-        telling the builder to set something to a voltage is rejected outright, whatever
-        part or value it names, rather than trusting a match against the settings."""
-        if not self.settings:
-            return
-        for note in self.ctx.design.notes:
-            m = SET_TO_VOLTS.search(note)
-            if m:
-                self.ctx.error(
-                    "output_setting",
-                    f"a note gives a voltage to set ({m.group(0).strip()!r}); voltages to dial "
-                    "in belong only in output_settings, so drop it from the notes",
-                )
-
-    @staticmethod
-    def adjustable(part: Part, out: PowerOutput) -> bool:
-        return bool(part.specs.attributes.get("adjustable")) and out.min_v < out.max_v
+    def _check_settings_in_use(self) -> None:
+        pending = {(e.source.id, e.output.name) for e in self.unassigned}
+        for key in self.settings:
+            pid, out_name, unit = key
+            if key in self.by_output or (pid, out_name) in pending:
+                continue  # in use, or its loads are there waiting on a source_unit
+            self.ctx.error(
+                "output_setting",
+                f"{self.name(self.ctx.parts[pid], unit)} '{out_name}' has an output setting but "
+                "feeds nothing; remove the setting or connect its loads",
+            )
 
     def _check_headroom(self, source: Part, label: str, v_out: float) -> None:
         """A regulator needs its input above its output by the dropout voltage."""
-        dropout = source.specs.attributes.get("dropout_v", 0)
-        assert isinstance(dropout, (int, float))
+        dropout = number_attr(source, "dropout_v", 0)
         need = v_out + dropout
         for e in self.edges:
-            if e.load.id != source.id or not self.own_input(source, e.input):
+            if e.load.id != source.id or not own_input(source, e.input):
                 continue
-            upstream = self.settings.get(e.key) if self.adjustable(e.source, e.output) else None
-            if upstream is not None:
-                # Fed by another adjustable regulator: it runs at its own setting.
-                nominal = low = upstream
-                supply = f"{self.name(e.source, e.source_unit)} (set to {upstream:g}V)"
+            # Fed by another adjustable regulator, the range is that one's setting.
+            low, high, nominal = self.edge_range(e)
+            setting = self.settings.get(e.key) if adjustable(e.source, e.output) else None
+            if setting is not None:
+                supply = f"{self.name(e.source, e.source_unit)} (set to {setting:g}V)"
             else:
-                low, high, nominal = self.edge_range(e)
                 supply = f"{e.source.id} '{e.output.name}' ({fmt_v(low, high)})"
             if nominal < need:
                 self.ctx.error(
@@ -363,7 +317,7 @@ class PowerChecker:
     ) -> tuple[float, float, float]:
         """(lowest, highest, nominal) volts an output delivers. A pass-through output
         delivers what feeds its input; an adjustable one delivers its setting."""
-        if self.adjustable(part, out):
+        if adjustable(part, out):
             setting = self.settings.get((part.id, out.name, unit))
             if setting is not None:
                 return (setting, setting, setting)
@@ -387,27 +341,15 @@ class PowerChecker:
     # ---- voltage --------------------------------------------------------------
 
     def check_voltages(self) -> None:
-        groups: dict[tuple[str, str, int], list[Edge]] = {}
-        for e in self.edges:
-            groups.setdefault(e.key, []).append(e)
-        pending = {(e.source.id, e.output.name) for e in self.unassigned}
-        for key in self.settings.keys() - groups.keys():
-            pid, out_name, unit = key
-            if (pid, out_name) in pending:
-                continue  # its loads are there, waiting on a source_unit
-            self.ctx.error(
-                "output_setting",
-                f"{self.name(self.ctx.parts[pid], unit)} '{out_name}' has an output setting but "
-                "feeds nothing; remove the setting or connect its loads",
-            )
-        for key, edges in groups.items():
+        self._check_settings_in_use()
+        for key, edges in self.by_output.items():
             source, out = edges[0].source, edges[0].output
             label = self.name(source, key[2])
-            if self.adjustable(source, out):
+            if adjustable(source, out):
                 self._check_adjustable(key, edges, label)
                 continue
             low, high, nominal = self.out_range(source, out, key[2])
-            self.set_voltage[key] = nominal
+            self.output_v[key] = nominal
             for e in edges:
                 where = (
                     f"{source.id} '{out.name}' ({fmt_v(low, high)}) for "
@@ -434,7 +376,7 @@ class PowerChecker:
             high = self.edge_range(e)[1]
             self.ctx.input_max_v[k] = max(self.ctx.input_max_v.get(k, 0.0), high)
 
-    def _check_adjustable(self, key: tuple[str, str, int], edges: list[Edge], label: str) -> None:
+    def _check_adjustable(self, key: OutputKey, edges: list[Edge], label: str) -> None:
         source, out = edges[0].source, edges[0].output
         lo = max([out.min_v] + [e.input.min_v for e in edges])
         hi = min([out.max_v] + [e.input.max_v for e in edges])
@@ -453,9 +395,9 @@ class PowerChecker:
                     f"output_settings (between {lo:g}V and {hi:g}V suits its loads: {ranges})",
                 )
             # Keep checking current at the highest voltage it could be set to.
-            self.set_voltage[key] = min(hi, out.max_v) if lo <= hi else out.max_v
+            self.output_v[key] = hi if lo <= hi else out.max_v
             return
-        self.set_voltage[key] = setting
+        self.output_v[key] = setting
         for e in edges:
             if not e.input.min_v <= setting <= e.input.max_v:
                 problem = "too high" if setting > e.input.max_v else "too low"
@@ -468,124 +410,121 @@ class PowerChecker:
 
     def supply_voltage(self, edge: Edge) -> float:
         """Worst-case voltage a load sees on this edge (lowest, so highest current)."""
-        if edge.source.specs.attributes.get("adjustable") and edge.key in self.set_voltage:
-            return self.set_voltage[edge.key]
+        if edge.source.specs.attributes.get("adjustable") and edge.key in self.output_v:
+            return self.output_v[edge.key]
         return self.edge_range(edge)[0]
 
     # ---- every part powered ---------------------------------------------------
 
     def check_coverage(self) -> None:
-        ctx = self.ctx
-        fed: dict[tuple[str, str], int] = {}
-        for e in self.wiring:
-            k = (e.load.id, e.input.name)
-            fed[k] = fed.get(k, 0) + self.units(e)
+        wiring = self.wiring
+        fed: Counter[tuple[str, str]] = Counter()  # (load id, input name) -> units fed
+        for e in wiring:
+            fed[(e.load.id, e.input.name)] += self.units(e)
         # Misnamed connections: by input when the input name was right (only the source
         # output was wrong), else as attempts on the part whose input is unknown.
-        attempted: dict[tuple[str, str], int] = {}
-        unknown_input: dict[str, int] = {}
+        attempted: Counter[tuple[str, str]] = Counter()
+        unknown_input: Counter[str] = Counter()
         for load_id, inp, units in self.misnamed:
             if inp is not None:
-                attempted[(load_id, inp.name)] = attempted.get((load_id, inp.name), 0) + units
+                attempted[(load_id, inp.name)] += units
             else:
-                unknown_input[load_id] = unknown_input.get(load_id, 0) + units
-        for pid, part in ctx.parts.items():
+                unknown_input[load_id] += units
+        for part in self.ctx.parts.values():
             inputs = part.specs.power_inputs
             if not inputs or is_driven(part):
                 continue
-            need = ctx.qty[pid]
             if part.specs.power_inputs_any_of or len(inputs) == 1:
-                got = sum(fed.get((pid, i.name), 0) for i in inputs)
-                tried = unknown_input.get(pid, 0) + sum(
-                    attempted.get((pid, i.name), 0) for i in inputs
-                )
-                if got > need:
-                    ctx.error(
-                        "power_excess",
-                        f"{got} power feeds for {need} {pid}: each unit must be fed exactly "
-                        "once (one input, one supply), or its current gets counted twice",
-                    )
-                elif got + tried < need:
-                    options = ", ".join(f"'{i.name}' {fmt_v(i.min_v, i.max_v)}" for i in inputs)
-                    ctx.error(
-                        "power_missing",
-                        f"{need - got - tried} of {need} {pid} have no power connection "
-                        f"(connect one of: {options})",
-                    )
+                self._check_fed_once(part, fed, attempted, unknown_input[part.id])
             else:
-                # A misnamed input on a multi-input part could have meant any of them;
-                # let each such attempt excuse one required input that comes up short.
-                excuse = unknown_input.get(pid, 0)
-                for i in inputs:
-                    got = fed.get((pid, i.name), 0)
-                    tried = attempted.get((pid, i.name), 0)
-                    rail_units = {
-                        e.source_unit
-                        for e in self.wiring
-                        if e.source.id == pid and e.output.fed_by == i.name
-                    }
-                    short_after_typos = got + tried + unknown_input.get(pid, 0) < need
-                    if i.optional and rail_units and need > 1 and 0 < got < need:
-                        if not short_after_typos:
-                            continue
-                        # Connections can't say which unit a feed reaches, so with several
-                        # units and their pass-through outputs in use, feed every unit.
-                        ctx.error(
-                            "power_missing",
-                            f"{pid} input '{i.name}' is fed for {got} of {need} units while "
-                            f"their pass-through outputs are in use; feed it on every unit "
-                            "(a connection can't say which unit it reaches)",
-                        )
-                        continue
-                    if i.optional and got == 0:
-                        # Fine unless something draws from an output it feeds.
-                        used = [
-                            e.output.name
-                            for e in self.wiring
-                            if e.source.id == pid and e.output.fed_by == i.name
-                        ]
-                        if used and not (tried or unknown_input.get(pid)):
-                            ctx.error(
-                                "power_missing",
-                                f"{pid} '{used[0]}' carries power from its input '{i.name}' "
-                                f"({fmt_v(i.min_v, i.max_v)}), which nothing feeds; power it "
-                                "from one supply",
-                            )
-                        continue
-                    if got > need:
-                        ctx.error(
-                            "power_excess",
-                            f"{pid} input '{i.name}' has {got} power feeds for {need} units; "
-                            "feed each unit's input exactly once",
-                        )
-                    elif got < need and not i.optional:
-                        if got + tried >= need:
-                            continue
-                        if excuse >= need - got:
-                            excuse -= need - got
-                            continue
-                        ctx.error(
-                            "power_missing",
-                            f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
-                            f"for {need - got} of {need} units; every input on this part "
-                            "is required",
-                        )
+                self._check_every_rail_fed(part, wiring, fed, attempted, unknown_input[part.id])
+
+    def _check_fed_once(
+        self,
+        part: Part,
+        fed: Counter[tuple[str, str]],
+        attempted: Counter[tuple[str, str]],
+        unknown_input: int,
+    ) -> None:
+        """A part with one input, or alternatives (USB or VIN): each unit fed exactly once."""
+        pid, inputs, need = part.id, part.specs.power_inputs, self.ctx.qty[part.id]
+        got = sum(fed[(pid, i.name)] for i in inputs)
+        tried = unknown_input + sum(attempted[(pid, i.name)] for i in inputs)
+        if got > need:
+            self.ctx.error(
+                "power_excess",
+                f"{got} power feeds for {need} {pid}: each unit must be fed exactly "
+                "once (one input, one supply), or its current gets counted twice",
+            )
+        elif got + tried < need:
+            options = ", ".join(f"'{i.name}' {fmt_v(i.min_v, i.max_v)}" for i in inputs)
+            self.ctx.error(
+                "power_missing",
+                f"{need - got - tried} of {need} {pid} have no power connection "
+                f"(connect one of: {options})",
+            )
+
+    def _check_every_rail_fed(
+        self,
+        part: Part,
+        wiring: list[Edge],
+        fed: Counter[tuple[str, str]],
+        attempted: Counter[tuple[str, str]],
+        unknown_input: int,
+    ) -> None:
+        """A part whose inputs are separate rails (logic + motor): every required one fed
+        on every unit, and an optional one fed when its pass-through outputs are used."""
+        pid, need = part.id, self.ctx.qty[part.id]
+        # A misnamed input on a multi-input part could have meant any of them;
+        # let each such attempt excuse one required input that comes up short.
+        excuse = unknown_input
+        for i in part.specs.power_inputs:
+            got = fed[(pid, i.name)]
+            tried = attempted[(pid, i.name)]
+            # Connections drawing from the pass-through outputs this input feeds.
+            rail = [e for e in wiring if e.source.id == pid and e.output.fed_by == i.name]
+            if i.optional and rail and need > 1 and 0 < got < need:
+                if got + tried + unknown_input >= need:
+                    continue  # the misnamed connections may be the missing feeds
+                # Connections can't say which unit a feed reaches, so with several
+                # units and their pass-through outputs in use, feed every unit.
+                self.ctx.error(
+                    "power_missing",
+                    f"{pid} input '{i.name}' is fed for {got} of {need} units while "
+                    f"their pass-through outputs are in use; feed it on every unit "
+                    "(a connection can't say which unit it reaches)",
+                )
+                continue
+            if i.optional and got == 0:
+                # Fine unless something draws from an output it feeds.
+                if rail and not (tried or unknown_input):
+                    self.ctx.error(
+                        "power_missing",
+                        f"{pid} '{rail[0].output.name}' carries power from its input "
+                        f"'{i.name}' ({fmt_v(i.min_v, i.max_v)}), which nothing feeds; power "
+                        "it from one supply",
+                    )
+                continue
+            if got > need:
+                self.ctx.error(
+                    "power_excess",
+                    f"{pid} input '{i.name}' has {got} power feeds for {need} units; "
+                    "feed each unit's input exactly once",
+                )
+            elif got < need and not i.optional:
+                if got + tried >= need:
+                    continue
+                if excuse >= need - got:
+                    excuse -= need - got
+                    continue
+                self.ctx.error(
+                    "power_missing",
+                    f"{pid} input '{i.name}' ({fmt_v(i.min_v, i.max_v)}) is not powered "
+                    f"for {need - got} of {need} units; every input on this part "
+                    "is required",
+                )
 
     # ---- current --------------------------------------------------------------
-
-    def own_input(self, part: Part, inp: PowerInput) -> bool:
-        """Does this input carry the part's own draw? (On multi-rail parts: the logic rail.)"""
-        inputs = part.specs.power_inputs
-        if part.specs.power_inputs_any_of or len(inputs) == 1:
-            return True
-        return inp.name == min(inputs, key=lambda i: i.max_v).name
-
-    def motor_input(self, part: Part, inp: PowerInput) -> bool:
-        """Does this input carry motor current? (On multi-rail drivers: the high-voltage rail.)"""
-        inputs = part.specs.power_inputs
-        if len(inputs) == 1:
-            return True
-        return inp.name == max(inputs, key=lambda i: i.max_v).name
 
     def motor_draw(self, driver: Part) -> Draw:
         total = Draw()
@@ -595,9 +534,7 @@ class PowerChecker:
             motor = self.ctx.parts.get(s.consumer)
             if motor is None:
                 continue
-            n = s.quantity or self.ctx.qty[motor.id]
-            typ = motor.specs.current_typical_ma or 0
-            total.add(Draw(typ, motor.specs.current_peak_ma or typ), n)
+            total.add(Draw.of(motor.specs), self.ctx.units(motor.id, s.quantity))
         return total
 
     def unit_draw(
@@ -605,32 +542,30 @@ class PowerChecker:
     ) -> Draw:
         """Current unit `unit` of `part` pulls through input `inp` when fed `v_in` volts."""
         s = part.specs
-        qty = self.ctx.qty[part.id]
         draw = Draw()
-        own = self.own_input(part, inp)
+        own = own_input(part, inp)
         if own:
-            typ = s.current_typical_ma or 0
-            draw.add(Draw(typ, s.current_peak_ma or typ))
+            draw.add(Draw.of(s))
+        # A switching regulator converts power; linear regulators and board power pins
+        # pass current straight through.
+        switching = str(s.attributes.get("topology", "")) in SWITCHING
+        if switching:
+            efficiency = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
         for out in s.power_outputs:
             if out.fed_by is not None:
                 # A pass-through output's load comes through the input that feeds it.
                 if out.fed_by == inp.name:
                     draw.add(self.output_load(part, out, unit, path))
-                continue
-            if not own:
-                continue
-            downstream = self.output_load(part, out, unit, path)
-            v_out = self.set_voltage.get((part.id, out.name, unit), out.max_v)
-            topology = str(s.attributes.get("topology", ""))
-            if topology in SWITCHING:
-                eff = float(s.attributes.get("efficiency_pct", DEFAULT_EFFICIENCY * 100)) / 100
-                factor = v_out / (v_in * eff)
-            else:
-                factor = 1.0  # linear regulators and board power pins: current in = out
-            draw.add(downstream, factor)
-        if self.motor_input(part, inp):
+            elif own:
+                downstream = self.output_load(part, out, unit, path)
+                if switching:
+                    v_out = self.output_v.get((part.id, out.name, unit), out.max_v)
+                    draw.add(downstream, v_out / (v_in * efficiency))
+                else:
+                    draw.add(downstream)
+        if motor_input(part, inp):
             # Motor channels aren't assigned to driver units, so split motor current evenly.
-            draw.add(self.motor_draw(part), 1 / qty)
+            draw.add(self.motor_draw(part), 1 / self.ctx.qty[part.id])
         return draw
 
     def edge_draw(self, e: Edge, path: frozenset[str]) -> Draw:
@@ -646,14 +581,15 @@ class PowerChecker:
         v = self.supply_voltage(e)
         if not e.load.specs.power_outputs:
             # Leaf loads (servos, sensors) are identical per unit: no need to walk each one.
-            total = Draw()
-            total.add(self.unit_draw(e.load, e.input, v, 1, path), self.units(e))
-            return total
-        per_unit = [
-            self.unit_draw(e.load, e.input, v, u, path)
-            for u in range(1, self.ctx.qty[e.load.id] + 1)
-        ]
-        per_unit.sort(key=lambda d: d.peak, reverse=True)
+            return self.unit_draw(e.load, e.input, v, 1, path).scaled(self.units(e))
+        per_unit = sorted(
+            (
+                self.unit_draw(e.load, e.input, v, u, path)
+                for u in range(1, self.ctx.qty[e.load.id] + 1)
+            ),
+            key=lambda d: d.peak,
+            reverse=True,
+        )
         total = Draw()
         for d in per_unit[: self.units(e)]:
             total.add(d)
@@ -667,19 +603,20 @@ class PowerChecker:
             self.ctx.error("power_wiring", f"power loop through {source.id}: a part feeds itself")
             return Draw()
         total = Draw()
-        for e in self.edges:
-            if e.key == key:
-                total.add(self.edge_draw(e, path | {source.id}))
+        for e in self.by_output.get(key, []):
+            total.add(self.edge_draw(e, path | {source.id}))
         self._output_load[key] = total
         return total
 
     def check_current(self) -> None:
-        outputs = {e.key: (e.source, e.output) for e in self.edges}
         # (part id, output name) of estimated outputs that got a specific near-limit
         # warning, so the generic "this is an estimate" note isn't repeated for them.
         near: set[tuple[str, str]] = set()
-        for key, (source, out) in outputs.items():
-            unit = key[2]
+        estimated: dict[tuple[str, str], PowerOutput] = {}
+        for key, edges in self.by_output.items():
+            source, out, unit = edges[0].source, edges[0].output, key[2]
+            if out.current_estimated:
+                estimated[(source.id, out.name)] = out
             load = self.output_load(source, out, unit, frozenset())
             capacity = out.max_current_ma
             if load.peak <= capacity:
@@ -693,12 +630,16 @@ class PowerChecker:
                         "splitting the load across more units or supplies",
                     )
                 continue
-            contributors = []
-            for e in self.edges:
-                if e.key == key:
-                    d = self.edge_draw(e, frozenset({source.id}))
-                    contributors.append((d.peak, f"{self.units(e)}x {e.load.id}"))
-            contributors.sort(reverse=True)
+            contributors = sorted(
+                (
+                    (
+                        self.edge_draw(e, frozenset({source.id})).peak,
+                        f"{self.units(e)}x {e.load.id}",
+                    )
+                    for e in edges
+                ),
+                reverse=True,
+            )
             top = ", ".join(f"{name} {fmt_ma(ma)}" for ma, name in contributors[:3])
             self.ctx.error(
                 "power_current",
@@ -708,7 +649,6 @@ class PowerChecker:
                 "Use a higher-current source, or add more units and split the loads between "
                 "them with source_unit.",
             )
-        estimated = {(s.id, o.name): o for s, o in outputs.values() if o.current_estimated}
         for (pid, name), out in sorted(estimated.items()):
             if (pid, name) not in near:
                 self.ctx.warn(
@@ -755,10 +695,9 @@ class PowerChecker:
             rated = attrs.get("max_current_per_channel_ma") or attrs.get("max_current_per_phase_ma")
             if not isinstance(rated, (int, float)):
                 continue
-            burst = attrs.get("peak_current_per_channel_ma", rated)
-            assert isinstance(burst, (int, float))
-            typ = motor.specs.current_typical_ma or 0
-            peak = motor.specs.current_peak_ma or typ
+            burst = number_attr(driver, "peak_current_per_channel_ma", rated)
+            draw = Draw.of(motor.specs)
+            typ, peak = draw.typical, draw.peak
             if typ > rated or peak > burst:
                 ctx.error(
                     "driver_current",
@@ -782,10 +721,9 @@ class PowerChecker:
         if not motor.specs.power_inputs:
             return
         rating = motor.specs.power_inputs[0]
-        drop = driver.specs.attributes.get("voltage_drop_v", 0)
-        assert isinstance(drop, (int, float))
+        drop = number_attr(driver, "voltage_drop_v", 0)
         for e in self.edges:
-            if e.load.id != driver.id or not self.motor_input(driver, e.input):
+            if e.load.id != driver.id or not motor_input(driver, e.input):
                 continue
             low, high, _ = self.edge_range(e)
             lo, hi = low - drop, high - drop
@@ -807,12 +745,13 @@ class PowerChecker:
 
 def check_power(ctx: Context) -> PowerChecker:
     """Runs every power check, adding findings to ctx.issues. Returns the checker, whose
-    resolved wiring the check_power tool reads to report each supply's load."""
+    resolved wiring the wiring steps are built from."""
     checker = PowerChecker(ctx)
     checker.resolve_edges()
     checker.resolve_settings()
-    checker.check_note_settings()
-    checker.check_note_pooling()
+    if checker.settings:
+        check_note_settings(ctx)
+    check_note_pooling(ctx)
     checker.check_voltages()
     checker.record_input_voltages()
     checker.check_coverage()
@@ -854,14 +793,10 @@ def supply_steps(checker: PowerChecker) -> list[PowerStep]:
     """One step per supply unit in the checker's resolved wiring: what it feeds and its
     peak load against its limit. Works on unfinished wiring too (the check_power tool):
     an adjustable output with no setting is labelled as such."""
-    ctx = checker.ctx
-    groups: dict[tuple[str, str, int], list[Edge]] = {}
-    for e in checker.edges:
-        groups.setdefault(e.key, []).append(e)
     steps = []
-    for key, edges in groups.items():
+    for key, edges in checker.by_output.items():
         source, out, unit = edges[0].source, edges[0].output, key[2]
-        if checker.adjustable(source, out):
+        if adjustable(source, out):
             setting = checker.settings.get(key)
             voltage = f"{setting:g}V (set)" if setting is not None else "not set"
         else:
@@ -872,7 +807,7 @@ def supply_steps(checker: PowerChecker) -> list[PowerStep]:
             PowerStep(
                 source=source.id,
                 source_output=out.name,
-                source_unit=unit if ctx.qty[source.id] > 1 else None,
+                source_unit=unit if checker.ctx.qty[source.id] > 1 else None,
                 voltage=voltage,
                 loads=[
                     PowerLoad(part_id=e.load.id, input=e.input.name, quantity=checker.units(e))
