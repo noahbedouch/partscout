@@ -64,10 +64,11 @@ function DesignReport({
           </tr>
         </thead>
         <tbody>
-          {design.bom_lines.map((line) => {
+          {design.bom_lines.map((line, i) => {
+            // One part can be on several lines, so its id alone isn't a key.
             const part = partsById.get(line.part_id)
             return (
-              <tr key={line.part_id}>
+              <tr key={i}>
                 <td className="part">
                   {part ? (
                     <a href={part.url} target="_blank" rel="noreferrer">
@@ -120,8 +121,8 @@ function DesignReport({
         <>
           <h3>Warnings</h3>
           <ul className="warnings">
-            {design.warnings.map((w) => (
-              <li key={w.message}>{w.message}</li>
+            {design.warnings.map((w, i) => (
+              <li key={i}>{w.message}</li>
             ))}
           </ul>
         </>
@@ -136,8 +137,8 @@ function DesignReport({
             above, follow the power wiring.
           </p>
           <ul className="notes">
-            {design.notes.map((n) => (
-              <li key={n}>{n}</li>
+            {design.notes.map((note, i) => (
+              <li key={i}>{note}</li>
             ))}
           </ul>
         </>
@@ -226,7 +227,7 @@ function SignalWiring({ design, name }: { design: Design; name: PartName }) {
           // No quantity means every unit of the consumer on the BOM.
           const units = c.quantity ?? onBom.get(c.consumer) ?? 0
           return (
-            <li key={`s-${c.provider}-${c.consumer}-${c.interface}`}>
+            <li key={`${c.provider}-${c.consumer}-${c.interface}`}>
               <span className="tag">{c.interface}</span> {name(c.provider)} →{' '}
               {units > 1 || c.quantity ? `${units}× ` : ''}
               {name(c.consumer)}
@@ -246,8 +247,8 @@ function InfeasibleReport({ report, name }: { report: Infeasibility; name: PartN
       {report.reason === 'over_budget' ? (
         <>
           <ul className="notes">
-            {report.minimum_parts.map((p) => (
-              <li key={p.part_id}>
+            {report.minimum_parts.map((p, i) => (
+              <li key={i}>
                 {p.quantity}× {name(p.part_id)}
               </li>
             ))}
@@ -264,8 +265,8 @@ function InfeasibleReport({ report, name }: { report: Infeasibility; name: PartN
         <>
           <h3>Not in the catalog</h3>
           <ul className="notes">
-            {report.missing.map((m) => (
-              <li key={m}>{m}</li>
+            {report.missing.map((m, i) => (
+              <li key={i}>{m}</li>
             ))}
           </ul>
           <p className="stats">
