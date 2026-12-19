@@ -50,6 +50,11 @@ class Interface(BaseModel):
     count: int = Field(ge=1)
 
 
+def _check_range(min_v: float, max_v: float) -> None:
+    if min_v > max_v:
+        raise ValueError(f"min_v {min_v} > max_v {max_v}")
+
+
 class PowerInput(BaseModel):
     """One way of powering a part. Boards often have several (USB, barrel jack, VIN pin)."""
 
@@ -62,8 +67,7 @@ class PowerInput(BaseModel):
 
     @model_validator(mode="after")
     def _range_ok(self) -> "PowerInput":
-        if self.min_v > self.max_v:
-            raise ValueError(f"min_v {self.min_v} > max_v {self.max_v}")
+        _check_range(self.min_v, self.max_v)
         return self
 
 
@@ -85,8 +89,7 @@ class PowerOutput(BaseModel):
 
     @model_validator(mode="after")
     def _range_ok(self) -> "PowerOutput":
-        if self.min_v > self.max_v:
-            raise ValueError(f"min_v {self.min_v} > max_v {self.max_v}")
+        _check_range(self.min_v, self.max_v)
         return self
 
 
@@ -214,7 +217,7 @@ class Design(BaseModel):
     power_connections: list[PowerConnection] = []
     signal_connections: list[SignalConnection] = []
     output_settings: list[OutputSetting] = []  # one per adjustable output in use
-    notes: list[str] = []  # wiring notes from the agent
+    notes: list[str] = []  # free-text builder notes from the agent; power wiring is power_steps
     warnings: list[Issue] = []  # verifier warnings (non-blocking)
     power_steps: list[PowerStep] = []  # generated from verified connections on acceptance
     total_cost_usd: float  # catalog parts only; notes may list other things to buy
@@ -228,14 +231,14 @@ class Design(BaseModel):
         mean every unit (quantity None) are the same row repeated; otherwise None counts
         as every unit of the consumer on the BOM. The total is kept explicit, even above
         the BOM count, so the verifier can flag over-allocation."""
-        counts: dict[str, int] = {}
-        for b in self.bom_lines:
-            counts[b.part_id] = counts.get(b.part_id, 0) + b.quantity
         groups: dict[tuple[str, str, InterfaceType], list[SignalConnection]] = {}
         for c in self.signal_connections:
             groups.setdefault((c.provider, c.consumer, c.interface), []).append(c)
         if all(len(rows) == 1 for rows in groups.values()):
             return self
+        counts: dict[str, int] = {}
+        for b in self.bom_lines:
+            counts[b.part_id] = counts.get(b.part_id, 0) + b.quantity
         merged: list[SignalConnection] = []
         for (provider, consumer, interface), rows in groups.items():
             quantity: int | None = None
