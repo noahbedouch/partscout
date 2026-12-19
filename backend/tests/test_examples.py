@@ -11,7 +11,7 @@ from app.verify import verify_design
 from evals import examples
 from evals.cases import load_cases, load_reference
 from evals.clients import Ledger
-from evals.examples import OUT_PATH, parts_used
+from evals.examples import OUT_PATH
 from evals.run import run_suite
 from tests.fakes import FakeClient, FakeResponse, tool_call
 
@@ -35,10 +35,17 @@ def test_saved_example_still_verifies(catalog: Catalog, example: dict[str, objec
 
 
 def test_saved_examples_bundle_their_parts(catalog: Catalog) -> None:
+    # Worked out here rather than with examples.parts_used, so a bug in that helper
+    # can't leave parts out of the bundle and out of this check together.
     bundled = {p["id"] for p in DATA["parts"]}
     for example in DATA["examples"]:
         result = DesignResult.model_validate(example["result"])
-        assert parts_used(result) <= bundled
+        if result.design is not None:
+            shown = {b.part_id for b in result.design.bom_lines}
+        else:
+            assert result.infeasible is not None
+            shown = {p.part_id for p in result.infeasible.minimum_parts}
+        assert shown <= bundled
 
 
 @pytest.mark.parametrize("design_first", [True, False], ids=["design-first", "report-first"])
