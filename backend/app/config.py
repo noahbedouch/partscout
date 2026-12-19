@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     agent_max_iterations: int = 10
 
     catalog_path: Path = REPO_ROOT / "catalog" / "seed_parts.json"
+    # When set, the app reads the catalog from Postgres instead of catalog_path (which
+    # then only seeds the database: python -m app.catalog.load).
+    database_url: str | None = None
     # Sites allowed to call the API from a browser. In the environment: a JSON list, a
     # comma-separated list, or one URL. Trailing slashes are dropped, since a browser's
     # Origin header never has one.

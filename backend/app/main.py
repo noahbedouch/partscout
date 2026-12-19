@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import agent
-from app.catalog import Catalog
+from app.catalog import Catalog, open_catalog
 from app.config import settings
 from app.demo import DemoLimit, SpendGuard
 from app.models import Category, DesignRequest, DesignResult, Part
@@ -27,10 +27,11 @@ _catalog: Catalog | None = None
 
 
 def get_catalog() -> Catalog:
-    """Load the catalog once, on first use. Tests override this dependency."""
+    """Open the catalog once, on first use: Postgres when DATABASE_URL is set, else the
+    JSON file. Tests override this dependency."""
     global _catalog
     if _catalog is None:
-        _catalog = Catalog.from_json(settings.catalog_path)
+        _catalog = open_catalog()
     return _catalog
 
 

@@ -22,6 +22,20 @@ jobs:
     # spends credits.
     env:
       ANTHROPIC_API_KEY: ""
+      # A throwaway database for tests/test_catalog_postgres.py, which wipes it.
+      TEST_DATABASE_URL: postgresql://partscout:ci@localhost:5432/partscout_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: partscout
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: partscout_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U partscout -d partscout_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

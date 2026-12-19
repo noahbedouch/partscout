@@ -27,7 +27,7 @@ from typing import Any, cast
 import anthropic
 
 from app.agent import AgentError, LLMClient, run_design
-from app.catalog import Catalog
+from app.catalog import Catalog, MemoryCatalog
 from app.config import settings
 from app.models import DesignRequest, DesignResult
 from app.pricing import PRICES, cost_usd
@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("app.agent").setLevel(logging.ERROR)
 
     cases = select_cases(load_cases(), args.case, args.tag)
-    catalog = Catalog.from_json(settings.catalog_path)
+    catalog = MemoryCatalog.from_json(settings.catalog_path)
     make_client: Callable[[Case], LLMClient]
     if args.mode == "live":
         if args.model not in PRICES:

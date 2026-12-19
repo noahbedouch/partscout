@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from app.catalog import Catalog
+from app.catalog import Catalog, MemoryCatalog
 from app.config import REPO_ROOT, settings
 from app.models import DesignResult, RunStats
 from app.tools import execute_tool
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the demo's saved examples.")
     parser.add_argument("run", type=Path, help="a live eval run directory")
     args = parser.parse_args(argv)
-    data = build(args.run, Catalog.from_json(settings.catalog_path))
+    data = build(args.run, MemoryCatalog.from_json(settings.catalog_path))
     OUT_PATH.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {len(data['examples'])} examples to {OUT_PATH}")
     return 0

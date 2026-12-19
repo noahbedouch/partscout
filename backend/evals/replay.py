@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from app.catalog import Catalog
+from app.catalog import Catalog, MemoryCatalog
 from app.config import settings
 from app.tools import execute_tool
 from evals.cases import Case, load_cases
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     if not runs:
         print("no saved live runs in evals/results")
         return 1
-    catalog = Catalog.from_json(settings.catalog_path)
+    catalog = MemoryCatalog.from_json(settings.catalog_path)
     for run in runs:
         replay_run(run, catalog)
     return 0

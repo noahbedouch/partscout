@@ -126,8 +126,9 @@ Details: [`evals/README.md`](evals/README.md).
 
 Working end to end: type a project in the UI, get a verified parts list or an
 explanation of why it can't be built. The catalog is 42 hand-entered parts with
-structured specs. Not done yet: catalog search on Postgres + pgvector (the database
-runs in Docker but the app reads the JSON catalog).
+structured specs. The catalog can also be served from Postgres (set `DATABASE_URL`),
+with indexed filters and the same search results as the JSON catalog. Not done yet:
+semantic search with pgvector.
 
 ## Deployment
 
@@ -163,8 +164,8 @@ infra/      deployment (planned)
 ## Running locally (Windows, PowerShell)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you) and
-Node 20+. Docker Desktop is only needed for the Postgres container, which the app
-doesn't use yet.
+Node 20+. Docker Desktop is only needed for Postgres, which is optional: without
+`DATABASE_URL` the app reads `catalog/seed_parts.json`.
 
 ```powershell
 copy .env.example .env          # then put your Anthropic API key in .env
@@ -180,6 +181,18 @@ npm install
 npm run dev
 ```
 
+To serve the catalog from Postgres instead, set `DATABASE_URL` in `.env` (see
+`.env.example`), then create the schema and load the parts before starting the API.
+Rerun the load after editing `seed_parts.json`; `--prune` also removes parts no longer
+in the file.
+
+```powershell
+docker compose up -d
+cd backend
+uv run alembic upgrade head
+uv run python -m app.catalog.load
+```
+
 ## Checks
 
 CI runs these on pushes to `main` and on pull requests. None of them call the API.
@@ -192,6 +205,20 @@ uv run mypy app evals tests; uv run pytest
 Set-Location ../frontend
 npm test; npm run lint; npm run build
 ```
+
+The Postgres catalog tests are skipped unless `TEST_DATABASE_URL` points at a
+database whose name ends in `_test`. They wipe it, so never use the app's database.
+With the Docker container running, from the repo root:
+
+```powershell
+docker compose exec postgres createdb -U partscout partscout_test
+Set-Location backend
+$env:TEST_DATABASE_URL = "postgresql://partscout:partscout-dev-password@localhost:5432/partscout_test"
+uv run pytest tests/test_catalog_postgres.py
+```
+
+`python -m app.catalog.bench` times the Postgres catalog at 100k synthetic parts in a
+database ending in `_bench` (its docstring has the commands; `--explain` prints plans).
 
 Evals (from `backend/`):
 

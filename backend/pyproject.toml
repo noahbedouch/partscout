@@ -4,10 +4,13 @@ version = "0.1.0"
 description = "PartScout API: describe a hardware project, get a verified parts list."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.14",
     "anthropic>=0.40",
     "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.32",
 ]
 
