@@ -7,18 +7,19 @@ ones in one transaction. --prune also deletes parts that aren't in the file.
 """
 
 import argparse
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Engine, Text, all_, any_, bindparam, delete, insert, text
+from sqlalchemy import Engine, Text, all_, any_, bindparam, delete, insert, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.catalog.base import read_parts, search_text
 from app.catalog.postgres import engine_for, part_interfaces, parts
 from app.config import settings
-from app.models import Interface, Part
+from app.models import Part
 
 # Rows per INSERT. Postgres caps a statement at 65535 bound parameters; parts have 9
 # columns, so this stays well under it.
@@ -40,22 +41,18 @@ def part_row(part: Part, position: int) -> dict[str, Any]:
 
 
 def interface_rows(part: Part) -> list[dict[str, Any]]:
+    """One row per direction and interface type: a part listing a type twice gets the sum."""
     rows = []
     for direction, interfaces in (
         ("provided", part.specs.interfaces_provided),
         ("required", part.specs.interfaces_required),
     ):
-        for kind, count in _totals(interfaces).items():
+        totals: Counter[str] = Counter()
+        for interface in interfaces:
+            totals[interface.type.value] += interface.count
+        for kind, count in totals.items():
             rows.append({"part_id": part.id, "direction": direction, "type": kind, "count": count})
     return rows
-
-
-def _totals(interfaces: list[Interface]) -> dict[str, int]:
-    """One row per interface type: a part listing a type twice gets the sum."""
-    totals: dict[str, int] = {}
-    for i in interfaces:
-        totals[i.type.value] = totals.get(i.type.value, 0) + i.count
-    return totals
 
 
 def _batches(rows: Sequence[dict[str, Any]]) -> Iterator[Sequence[dict[str, Any]]]:
@@ -63,16 +60,21 @@ def _batches(rows: Sequence[dict[str, Any]]) -> Iterator[Sequence[dict[str, Any]
         yield rows[start : start + BATCH]
 
 
-def load_parts(engine: Engine, catalog: list[Part], *, prune: bool = False) -> int:
-    """Upsert every part (and replace its interfaces) in one transaction. Returns the
-    number of parts deleted by prune."""
-    if prune and not catalog:
+# The id list goes over as one array parameter, so it works at any catalog size (an IN
+# list binds one parameter per id, and Postgres stops at 65535).
+_IDS = bindparam("ids", type_=ARRAY(Text))
+
+
+def load_parts(engine: Engine, source_parts: list[Part], *, prune: bool = False) -> int:
+    """Upsert every part (and replace its interfaces) in one transaction. With prune,
+    also delete the parts not in source_parts. Returns the number of parts pruned."""
+    if prune and not source_parts:
         raise ValueError("refusing to prune with no parts: that would empty the catalog")
-    ids = {p.id for p in catalog}
-    if len(ids) != len(catalog):
+    ids = {p.id for p in source_parts}
+    if len(ids) != len(source_parts):
         raise ValueError("duplicate part ids in the catalog file")
-    rows = [part_row(p, i) for i, p in enumerate(catalog)]
-    iface = [r for p in catalog for r in interface_rows(p)]
+    rows = [part_row(p, i) for i, p in enumerate(source_parts)]
+    iface = [r for p in source_parts for r in interface_rows(p)]
     with engine.begin() as conn:
         for batch in _batches(rows):
             stmt = pg_insert(parts).values(list(batch))
@@ -81,11 +83,10 @@ def load_parts(engine: Engine, catalog: list[Part], *, prune: bool = False) -> i
                 set_={c.name: stmt.excluded[c.name] for c in parts.c if c.name != "id"},
             )
             conn.execute(stmt)
-        # The id list goes over as one array parameter, so it works at any catalog size
-        # (an IN list binds one parameter per id, and Postgres stops at 65535).
         keep = {"ids": sorted(ids)}
         conn.execute(delete(part_interfaces).where(part_interfaces.c.part_id == any_(_IDS)), keep)
-        _insert_interfaces(conn, iface)
+        for batch in _batches(iface):
+            conn.execute(insert(part_interfaces), list(batch))
         pruned = 0
         if prune:
             pruned = conn.execute(delete(parts).where(parts.c.id != all_(_IDS)), keep).rowcount
@@ -96,14 +97,6 @@ def load_parts(engine: Engine, catalog: list[Part], *, prune: bool = False) -> i
     return pruned
 
 
-_IDS = bindparam("ids", type_=ARRAY(Text))
-
-
-def _insert_interfaces(conn: Connection, rows: list[dict[str, Any]]) -> None:
-    for batch in _batches(rows):
-        conn.execute(insert(part_interfaces), list(batch))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--path", type=Path, default=settings.catalog_path)
@@ -111,10 +104,10 @@ def main() -> None:
     args = parser.parse_args()
     if not settings.database_url:
         raise SystemExit("DATABASE_URL isn't set; see .env.example")
-    catalog = read_parts(args.path)
-    pruned = load_parts(engine_for(settings.database_url), catalog, prune=args.prune)
+    source_parts = read_parts(args.path)
+    pruned = load_parts(engine_for(settings.database_url), source_parts, prune=args.prune)
     note = f", pruned {pruned}" if args.prune else ""
-    print(f"loaded {len(catalog)} parts from {args.path}{note}")
+    print(f"loaded {len(source_parts)} parts from {args.path}{note}")
 
 
 if __name__ == "__main__":
