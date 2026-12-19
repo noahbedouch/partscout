@@ -48,8 +48,9 @@ function DesignReport({
     <div className="design">
       <h2>Parts list</h2>
       <ul className="subsystems">
-        {design.subsystems.map((s) => (
-          <li key={s.name}>
+        {design.subsystems.map((s, i) => (
+          // The backend doesn't require distinct subsystem names, so key by position.
+          <li key={i}>
             <strong>{s.name}</strong>: {s.purpose}
           </li>
         ))}
@@ -65,11 +66,11 @@ function DesignReport({
           </tr>
         </thead>
         <tbody>
-          {design.bom_lines.map((line, i) => {
-            // One part can be on several lines, so its id alone isn't a key.
+          {design.bom_lines.map((line) => {
             const part = partsById.get(line.part_id)
             return (
-              <tr key={i}>
+              // submit_design rejects a part listed on two lines, so its id is a key.
+              <tr key={line.part_id}>
                 <td className="part">
                   {part ? (
                     <a href={part.url} target="_blank" rel="noreferrer">
@@ -165,13 +166,9 @@ function splitLoads(steps: PowerStep[]): string[] {
   return [...split]
 }
 
-// Total units of each part across the BOM lines (a part can be on several).
+// Units of each part in the design (each part has exactly one BOM line).
 function quantitiesById(lines: BOMLine[]): Map<string, number> {
-  const quantities = new Map<string, number>()
-  for (const line of lines) {
-    quantities.set(line.part_id, (quantities.get(line.part_id) ?? 0) + line.quantity)
-  }
-  return quantities
+  return new Map(lines.map((line) => [line.part_id, line.quantity]))
 }
 
 function PowerWiring({ design, partName }: { design: Design; partName: PartName }) {
@@ -258,8 +255,8 @@ function InfeasibleReport({
       {report.reason === 'over_budget' ? (
         <>
           <ul className="notes">
-            {report.minimum_parts.map((p, i) => (
-              <li key={i}>
+            {report.minimum_parts.map((p) => (
+              <li key={p.part_id}>
                 {p.quantity}× {partName(p.part_id)}
               </li>
             ))}
