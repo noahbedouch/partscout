@@ -1,14 +1,11 @@
-"""Run the eval suite.
+"""Run the eval suite: every case through the real agent loop, graded, and written to
+evals/results/<run id>/.
 
     uv run python -m evals.run                    # offline oracle check (free)
     uv run python -m evals.run --mode null        # offline null check (free)
     uv run python -m evals.run --mode live --max-cost 0.25   # real API calls (costs money)
 
-Each run writes evals/results/<run id>/ with results.jsonl (one graded row per case),
-traces/<case>_rep0.json (the full conversation), errors.jsonl (attempts that failed
-before producing a gradable outcome: API errors, or the spend guard stopping a case
-partway), and summary.json. Live runs also append their summary to evals/history.jsonl,
-which is committed, to track scores and cost over time.
+evals/README.md describes the files a run writes and how live mode guards spend.
 """
 
 import argparse
@@ -18,6 +15,7 @@ import math
 import secrets
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -32,7 +30,7 @@ from app.config import settings
 from app.models import DesignRequest, DesignResult
 from app.pricing import PRICES, cost_usd
 from evals.cases import EVALS_DIR, Case, load_cases, load_reference
-from evals.clients import BudgetExhausted, Ledger, RecordingClient, ScriptedClient
+from evals.clients import USAGE_KEYS, BudgetExhausted, Ledger, RecordingClient, ScriptedClient
 from evals.grade import grade
 from evals.traces import checks_from_message, rejection_summary, results_path, trace_path
 
@@ -83,6 +81,7 @@ def run_case(
         rejected.append({"tool": tool, "checks": checks, "message": message, "input": tool_input})
 
     started = time.perf_counter()
+    halt: anthropic.APIError | BudgetExhausted | None = None
     try:
         result = run_design(request, catalog, client=recorder, model=model, on_rejection=record)
     except AgentError as e:
@@ -92,23 +91,25 @@ def run_case(
         # scored; errors.jsonl keeps it, with what it cost. After an API error the spend
         # of the failed call is unknown, so the run stops rather than carrying on.
         ledger.exhausted = True
-        cost = cost_usd(recorder.usage, ledger.price)
+        halt = e
+    latency = round(time.perf_counter() - started, 2)
+    cost = cost_usd(recorder.usage, ledger.price)
+
+    if halt is not None:
         error = {
             "prompt_id": case.id,
-            "failure_class": "budget_halt" if isinstance(e, BudgetExhausted) else "api_error",
-            "error": f"{type(e).__name__}: {e}",
+            "failure_class": "budget_halt" if isinstance(halt, BudgetExhausted) else "api_error",
+            "error": f"{type(halt).__name__}: {halt}",
             "model": model,
             "iterations": recorder.calls,
             "usage": recorder.usage,
             "cost_usd": cost,
         }
         return CaseOutcome(None, error, recorder.trace(), cost)
-    latency = round(time.perf_counter() - started, 2)
 
     design = result.design if result else None
     report = result.infeasible if result else None
-    g = grade(case, design, catalog, failure, report)
-    cost = cost_usd(recorder.usage, ledger.price)
+    graded = grade(case, design, catalog, failure, report)
     row: dict[str, Any] = {
         "prompt_id": case.id,
         "prompt": case.prompt,
@@ -117,15 +118,15 @@ def run_case(
         "status": "ok",
         "outcome": "design" if design else "infeasible" if report else "no_design",
         "failure_kind": failure,
-        "grade": g.scores(),
-        "details": g.details,
+        "grade": graded.scores(),
+        "details": graded.details,
         "model": model,
         "iterations": recorder.calls,
         "tool_calls": result.stats.tool_calls if result else None,
         "power_checks": result.stats.power_checks if result else None,
         "rejected_submissions": len(rejected),
         # Passed on its first final answer, with no verifier rejection to recover from.
-        "first_try": bool(g.passed and not rejected),
+        "first_try": bool(graded.passed and not rejected),
         "rejections": rejected,
         "usage": recorder.usage,
         "cost_usd": cost,
@@ -203,11 +204,7 @@ def summarize(suite: SuiteResult, *, run_id: str, mode: str, model: str) -> dict
                 groups.setdefault(k, []).append(int(r["grade"]["pass"]))
         return {k: f"{sum(v)}/{len(v)}" for k, v in sorted(groups.items())}
 
-    failures: dict[str, int] = {}
-    for r in rows:
-        if r["failure_kind"]:
-            failures[r["failure_kind"]] = failures.get(r["failure_kind"], 0) + 1
-    usage_keys = ("input", "output", "cache_read", "cache_write")
+    failures = Counter(r["failure_kind"] for r in rows if r["failure_kind"])
     return {
         "run_id": run_id,
         "mode": mode,
@@ -222,12 +219,12 @@ def summarize(suite: SuiteResult, *, run_id: str, mode: str, model: str) -> dict
         "failed_cases": [r["prompt_id"] for r in rows if not r["grade"]["pass"]],
         # With every case passing, this is what still varies run to run.
         **rejection_summary(rows),
-        "failure_kinds": failures,
+        "failure_kinds": dict(failures),
         "errors": len(suite.errors),
         "skipped": suite.skipped,
         # API spend on model calls (not parts), including errored attempts.
         "cost_usd": round(suite.spent_usd, 6),
-        "usage": {k: sum(r["usage"][k] for r in rows) for k in usage_keys},
+        "usage": {k: sum(r["usage"][k] for r in rows) for k in USAGE_KEYS},
         "mean_iterations": round(sum(r["iterations"] for r in rows) / n, 2) if n else 0,
         "mean_latency_s": round(sum(r["latency_s"] for r in rows) / n, 2) if n else 0,
     }
@@ -247,6 +244,25 @@ def select_cases(cases: list[Case], ids: list[str], tags: list[str]) -> list[Cas
     if not cases:
         raise SystemExit("no cases match those filters")
     return cases
+
+
+def live_clients() -> Callable[[Case], LLMClient]:
+    """Every case shares one SDK client."""
+    # No SDK retries: a retried call would bypass the ledger's per-call check.
+    client = cast(
+        LLMClient,
+        anthropic.Anthropic(
+            api_key=settings.anthropic_api_key or None, timeout=120.0, max_retries=0
+        ),
+    )
+    return lambda case: client
+
+
+def scripted_clients(*, oracle: bool) -> Callable[[Case], LLMClient]:
+    """Oracle: each case's client makes its reference call. Null: it only replies with text."""
+    if oracle:
+        return lambda case: ScriptedClient(load_reference(case.id))
+    return lambda case: ScriptedClient(None)
 
 
 def new_run_id(mode: str, model: str) -> str:
@@ -273,7 +289,6 @@ def main(argv: list[str] | None = None) -> int:
 
     cases = select_cases(load_cases(), args.case, args.tag)
     catalog = MemoryCatalog.from_json(settings.catalog_path)
-    make_client: Callable[[Case], LLMClient]
     if args.mode == "live":
         if args.model not in PRICES:
             raise SystemExit(f"no price for {args.model}; add it to PRICES to guard spend")
@@ -281,28 +296,15 @@ def main(argv: list[str] | None = None) -> int:
             ledger = Ledger(PRICES[args.model], args.max_cost)
         except ValueError as e:
             raise SystemExit(str(e)) from e
-        # No SDK retries: a retried call would bypass the ledger's per-call check.
-        live = cast(
-            LLMClient,
-            anthropic.Anthropic(
-                api_key=settings.anthropic_api_key or None, timeout=120.0, max_retries=0
-            ),
-        )
-
-        def make_client(case: Case) -> LLMClient:
-            return live
-
+        make_client = live_clients()
         model = args.model
         print(
             f"live run: {len(cases)} cases on {model}, estimated spend guard ${args.max_cost:.2f}"
         )
     else:
         ledger = Ledger((0.0, 0.0))
+        make_client = scripted_clients(oracle=args.mode == "oracle")
         model = f"scripted-{args.mode}"
-        oracle = args.mode == "oracle"
-
-        def make_client(case: Case) -> LLMClient:
-            return ScriptedClient(load_reference(case.id) if oracle else None)
 
     run_id = new_run_id(args.mode, model)
     out_dir = RESULTS_DIR / run_id

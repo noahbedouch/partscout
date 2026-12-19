@@ -17,6 +17,9 @@ from typing import Any
 from app.agent import LLMClient
 from app.pricing import cost_usd, usage_of, worst_case_usd
 
+# The token counts a usage total holds, as app.pricing.usage_of names them.
+USAGE_KEYS = ("input", "output", "cache_read", "cache_write")
+
 # Stand-ins for the SDK's response objects, for clients that run offline: the scripted
 # ones here and the tests' fakes (tests/fakes.py).
 
@@ -137,7 +140,7 @@ class RecordingClient:
         self.last_request: dict[str, Any] | None = None
         self.last_response: Any = None
         self.calls = 0
-        self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+        self.usage = dict.fromkeys(USAGE_KEYS, 0)
 
     def record(self, response: Any) -> None:
         self.last_response = response
