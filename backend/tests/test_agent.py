@@ -64,14 +64,13 @@ def test_rejected_submission_is_sent_back_for_a_fix(catalog: Catalog) -> None:
 
 
 def test_verification_failure_is_revised_in_the_loop(catalog: Catalog) -> None:
-    request = DesignRequest(prompt="a quadruped robot that walks, under $250")
     client = FakeClient(
         [
             FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=1), "call_1")]),
             FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_2")]),
         ]
     )
-    result = run_design(request, catalog, client)
+    result = run_design(QUAD_REQUEST, catalog, client)
 
     assert result.stats.verification_rounds == 2
     assert result.stats.rejected_submissions == 1
@@ -149,8 +148,7 @@ def test_different_rejections_keep_going(catalog: Catalog) -> None:
             FakeResponse([tool_call(SUBMIT_DESIGN, quadruped(regulators=2), "call_3")]),
         ]
     )
-    request = DesignRequest(prompt="a quadruped robot that walks, under $250")
-    result = run_design(request, catalog, client)
+    result = run_design(QUAD_REQUEST, catalog, client)
     assert result.stats.rejected_submissions == 2
 
 

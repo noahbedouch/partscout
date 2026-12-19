@@ -2,21 +2,24 @@ import pytest
 
 from app.config import Settings
 
+NETLIFY = "https://partscoutdemo.netlify.app"
+
 
 @pytest.mark.parametrize(
-    "raw",
+    ("raw", "expected"),
     [
-        '["https://partscoutdemo.netlify.app/"]',
-        "https://partscoutdemo.netlify.app/",
-        "https://partscoutdemo.netlify.app",
-        " https://partscoutdemo.netlify.app , ",
+        ('["https://partscoutdemo.netlify.app/"]', [NETLIFY]),
+        ("https://partscoutdemo.netlify.app/", [NETLIFY]),
+        ("https://partscoutdemo.netlify.app", [NETLIFY]),
+        (" https://partscoutdemo.netlify.app , ", [NETLIFY]),
+        (
+            "https://a.netlify.app, http://localhost:5173/",
+            ["https://a.netlify.app", "http://localhost:5173"],
+        ),
     ],
 )
-def test_cors_origins_accept_common_forms(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+def test_cors_origins_accept_common_forms(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[str]
+) -> None:
     monkeypatch.setenv("CORS_ORIGINS", raw)
-    assert Settings().cors_origins == ["https://partscoutdemo.netlify.app"]
-
-
-def test_cors_origins_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CORS_ORIGINS", "https://a.netlify.app, http://localhost:5173/")
-    assert Settings().cors_origins == ["https://a.netlify.app", "http://localhost:5173"]
+    assert Settings().cors_origins == expected
