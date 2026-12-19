@@ -1,13 +1,24 @@
-"""A scripted stand-in for the Anthropic client, so agent tests run offline and free.
+"""Test doubles: a scripted stand-in for the Anthropic client, so agent tests run
+offline and free, and a settable clock for the demo's spend guard.
 
 The response classes are the evals' offline ones (evals.clients), re-exported here.
 """
 
 from typing import Any
 
+from app.demo import SpendGuard
 from evals.clients import FakeBlock, FakeResponse, FakeUsage
 
-__all__ = ["FakeBlock", "FakeClient", "FakeResponse", "FakeUsage", "text", "tool_call"]
+__all__ = [
+    "Clock",
+    "FakeBlock",
+    "FakeClient",
+    "FakeResponse",
+    "FakeUsage",
+    "make_guard",
+    "text",
+    "tool_call",
+]
 
 
 def tool_call(name: str, tool_input: dict[str, Any], call_id: str = "call_1") -> FakeBlock:
@@ -36,3 +47,28 @@ class FakeClient:
 
     def __init__(self, responses: list[FakeResponse]) -> None:
         self.messages = _FakeMessages(responses)
+
+
+class Clock:
+    """A clock the test moves by hand (set `now`), for the spend guard's day and hour."""
+
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def make_guard(clock: Clock, **kw: Any) -> SpendGuard:
+    """A spend guard with the demo's defaults; override any limit by keyword."""
+    opts: dict[str, Any] = {
+        "model": "claude-haiku-5-5",
+        "daily_cap_usd": 0.25,
+        "total_cap_usd": 2.0,
+        "run_cap_usd": 0.03,
+        "runs_per_hour": 5,
+        "max_concurrent": 2,
+        "clock": clock,
+        **kw,
+    }
+    return SpendGuard(**opts)

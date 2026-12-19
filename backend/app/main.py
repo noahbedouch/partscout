@@ -98,9 +98,12 @@ def create_design(request: DesignRequest, catalog: CatalogDep, http: Request) ->
         raise HTTPException(status_code=exc.status, detail=f"Not started: {exc}") from exc
     client = None
     try:
-        with _design_errors():
+        try:
             # No SDK retries: each retry would be a model call the meter never saw.
             client = guard.meter(agent.default_client(max_retries=0))
+        except anthropic.AnthropicError as exc:
+            raise HTTPException(status_code=503, detail=f"LLM client error: {exc}") from exc
+        with _design_errors():
             return agent.run_design(request, catalog, client=client)
     finally:
         guard.settle(client.spent_usd if client is not None else 0.0)
@@ -108,7 +111,7 @@ def create_design(request: DesignRequest, catalog: CatalogDep, http: Request) ->
 
 @contextmanager
 def _design_errors() -> Iterator[None]:
-    """Turn a failed design run, or a client that can't be built, into an HTTP error."""
+    """Turn a failed design run into an HTTP error."""
     try:
         yield
     except DemoLimit as exc:

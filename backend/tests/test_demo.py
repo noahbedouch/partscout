@@ -4,30 +4,8 @@ from typing import Any
 
 import pytest
 
-from app.demo import DemoLimit, MeteredClient, SpendGuard
-from tests.fakes import FakeClient, FakeResponse, FakeUsage, text
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-def make_guard(clock: Clock, **kw: Any) -> SpendGuard:
-    opts: dict[str, Any] = {
-        "model": "claude-haiku-5-5",
-        "daily_cap_usd": 0.25,
-        "total_cap_usd": 2.0,
-        "run_cap_usd": 0.03,
-        "runs_per_hour": 5,
-        "max_concurrent": 2,
-        "clock": clock,
-        **kw,
-    }
-    return SpendGuard(**opts)
+from app.demo import DemoLimit, MeteredClient
+from tests.fakes import Clock, FakeClient, FakeResponse, FakeUsage, make_guard, text
 
 
 def test_guard_stops_at_the_daily_cap_and_resets_the_next_day() -> None:

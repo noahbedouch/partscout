@@ -1,5 +1,7 @@
 from typing import Any
 
+import anthropic
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,8 +10,7 @@ from app import main as main_module
 from app.catalog import Catalog
 from app.demo import MeteredClient
 from app.models import Design, DesignRequest, DesignResult, Infeasibility, RunStats
-from tests.fakes import FakeClient
-from tests.test_demo import Clock, make_guard
+from tests.fakes import Clock, FakeClient, make_guard
 
 
 def test_health(client: TestClient) -> None:
@@ -94,6 +95,24 @@ def test_client_setup_failure_frees_the_slot(
     monkeypatch.setattr(agent, "default_client", broken)
     with pytest.raises(RuntimeError):
         client.post("/designs", json={"prompt": "a robot car that avoids walls"})
+    assert guard.running == 0
+
+
+def test_client_api_error_at_setup_is_a_client_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any API error while building the client is reported as a client problem (503),
+    not mapped like an error from a design run."""
+    guard = make_guard(Clock(), max_concurrent=1)
+    monkeypatch.setattr(main_module, "guard", guard)
+
+    def unreachable(**_: Any) -> Any:
+        raise anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.test"))
+
+    monkeypatch.setattr(agent, "default_client", unreachable)
+    resp = client.post("/designs", json={"prompt": "a robot car that avoids walls"})
+    assert resp.status_code == 503
+    assert resp.json()["detail"].startswith("LLM client error: ")
     assert guard.running == 0
 
 
