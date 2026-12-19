@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type DesignResult, type Infeasibility, type Part, type RunStats } from './api'
 import { EXAMPLE_PARTS, EXAMPLES, type Example } from './examples'
+import { errorMessage, formatAmps, formatUsd, plural } from './format'
 
 const EXAMPLE = 'A quadruped robot that walks and avoids obstacles, under $250'
 // Matches the verifier's ESTIMATE_MARGIN: a peak above this share of an estimated limit
 // is flagged as close to it.
 const ESTIMATE_MARGIN = 0.8
-
-function formatUsd(n: number): string {
-  return `$${n.toFixed(2)}`
-}
-
-function formatAmps(ma: number): string {
-  return ma >= 1000 ? `${(ma / 1000).toFixed(2)}A` : `${Math.round(ma)}mA`
-}
 
 function powerSummary(part: Part): string {
   const input = part.specs.power_inputs[0]
@@ -28,7 +21,7 @@ function StatsLine({ stats }: { stats: RunStats }) {
     <p className="stats">
       {stats.model} · {stats.iterations} model calls · {stats.tool_calls} tool calls ·{' '}
       {stats.power_checks
-        ? `${stats.power_checks} power check${stats.power_checks === 1 ? '' : 's'} · `
+        ? `${stats.power_checks} ${plural(stats.power_checks, 'power check')} · `
         : ''}
       {tokens.toLocaleString()} tokens
     </p>
@@ -100,7 +93,7 @@ export default function App() {
     api
       .listParts()
       .then(setParts, (err: unknown) => {
-        setPartsError(err instanceof Error ? err.message : String(err))
+        setPartsError(errorMessage(err))
       })
       .finally(() => clearTimeout(timer))
     return () => clearTimeout(timer)
@@ -136,7 +129,7 @@ export default function App() {
     try {
       setResult(await api.createDesign(prompt))
     } catch (err) {
-      setDesignError(err instanceof Error ? err.message : String(err))
+      setDesignError(errorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -257,9 +250,7 @@ export default function App() {
               {design.budget_usd !== null &&
                 `; catalog parts within your ${formatUsd(design.budget_usd)} budget`}
               {result.stats.rejected_submissions > 0 &&
-                ` (after ${result.stats.rejected_submissions} revision${
-                  result.stats.rejected_submissions === 1 ? '' : 's'
-                })`}
+                ` (after ${result.stats.rejected_submissions} ${plural(result.stats.rejected_submissions, 'revision')})`}
             </p>
             {design.output_settings.length > 0 && (
               <>
@@ -318,7 +309,7 @@ export default function App() {
                 {splitLoads.length > 0 && (
                   <p className="notice">
                     {splitLoads.map(name).join(', ')}{' '}
-                    {splitLoads.length === 1 ? 'is' : 'are'} split across supplies. Wire each
+                    {plural(splitLoads.length, 'is', 'are')} split across supplies. Wire each
                     group only to the supply listed for it. A group listed under a board's header
                     rail plugs into that board; the others must stay off it.
                   </p>
