@@ -13,10 +13,13 @@ from app.models import Category, InterfaceType, LogicLevel, Part
 class MemoryCatalog:
     def __init__(self, parts: list[Part]) -> None:
         self._parts: dict[str, Part] = {}
+        # Built once here rather than on every keyword search.
+        self._search_text: dict[str, str] = {}
         for part in parts:
             if part.id in self._parts:
                 raise ValueError(f"duplicate part id: {part.id}")
             self._parts[part.id] = part
+            self._search_text[part.id] = search_text(part)
 
     @classmethod
     def from_json(cls, path: Path) -> "MemoryCatalog":
@@ -54,10 +57,8 @@ class MemoryCatalog:
                 i.type == provides for i in part.specs.interfaces_provided
             ):
                 continue
-            if words:
-                haystack = search_text(part)
-                if not all(w in haystack for w in words):
-                    continue
+            if words and not all(w in self._search_text[part.id] for w in words):
+                continue
             results.append(part)
         # A stable sort: equal prices keep catalog order.
         results.sort(key=lambda p: p.price_usd)
